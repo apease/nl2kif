@@ -23,6 +23,8 @@
 #   --yes             install system packages (JDK, Ollama) without asking
 #   --require-all     stop with an error if Ollama or sigma-rs can't be set up
 #   --setup-only      set everything up, then exit without starting the translator
+#   --settings-file F with --setup-only: write what was set up to F, as shell variables
+#                     (NL2KIF_GRAMMAR, NL2KIF_LLM, NL2KIF_SIGMA_BIN, ...), for scripts such as wiki2kif.sh
 #   --rebuild         recompile NL2KIF and rebuild the grammar
 #   --development     also load SUMO's development/ .kif files, into both NL2KIF's grammar
 #                     (sumo-dev.grammar) and sigma-rs (SUMO-dev.lmdb); off by default
@@ -68,6 +70,7 @@ NL2KIF_SIGMA_HOME="${NL2KIF_SIGMA_HOME:-$NL2KIF_HOME/sigma/home}"
 JAVA_OPTS="${JAVA_OPTS:-}"
 
 VERBOSITY=0
+SETTINGS_FILE=""
 USE_LLM=1 USE_SIGMA=1 ASSUME_YES=0 REQUIRE_ALL=0 SETUP_ONLY=0 REBUILD=0 KEEP_OLLAMA=0 CONSISTENCY=0 CHAT=0
 TRANSLATE_ARGS=()
 while [ $# -gt 0 ]; do
@@ -80,6 +83,7 @@ while [ $# -gt 0 ]; do
     --yes|-y) ASSUME_YES=1 ;;
     --require-all) REQUIRE_ALL=1 ;;
     --setup-only) SETUP_ONLY=1 ;;
+    --settings-file) [ $# -ge 2 ] || die "--settings-file needs a file name"; SETTINGS_FILE="$2"; shift ;;
     --development) DEVELOPMENT=1 ;;
     --rebuild) REBUILD=1 ;;
     --keep-ollama) KEEP_OLLAMA=1 ;;
@@ -314,8 +318,20 @@ trap 'exit 130' INT TERM
 OLLAMA_HOSTPORT="${OLLAMA_URL#*://}"; OLLAMA_HOSTPORT="${OLLAMA_HOSTPORT%%/*}"
 ollama_up() { curl -sf --max-time 3 --noproxy "${OLLAMA_HOSTPORT%%:*}" "$OLLAMA_URL/api/tags" >/dev/null 2>&1; }
 
+# does the running server have the model? (its API, so the ollama program isn't needed)
+ollama_api_has_model() {
+  local name="$MODEL"; case "$name" in *:*) ;; *) name="$name:latest" ;; esac
+  curl -sf --max-time 5 --noproxy "${OLLAMA_HOSTPORT%%:*}" "$OLLAMA_URL/api/tags" 2>/dev/null \
+    | grep -q "\"name\"[[:space:]]*:[[:space:]]*\"$name\""
+}
+
 setup_ollama() {
   step "Starting Ollama (LLM sentence simplifier, model $MODEL)"
+  # a server that is already running with the model is all that is needed
+  if ollama_up && ollama_api_has_model; then
+    ok "server already running at $OLLAMA_URL, with model $MODEL"
+    return 0
+  fi
   if ! have ollama; then
     warn "Ollama is not installed"
     local installed=0
@@ -556,6 +572,21 @@ if [ "$USE_SIGMA" = 1 ]; then
 fi
 ARGS+=(--log "$LOG_DIR/translation.log")
 [ ${#TRANSLATE_ARGS[@]} -gt 0 ] && ARGS+=("${TRANSLATE_ARGS[@]}")
+
+if [ -n "$SETTINGS_FILE" ]; then        # for scripts: what was set up, as shell variables
+  {
+    printf 'NL2KIF_GRAMMAR=%q\n' "$GRAMMAR"
+    printf 'NL2KIF_BUILD=%q\n' "$BUILD"
+    printf 'NL2KIF_USE_LLM=%q\n' "$USE_LLM"
+    printf 'NL2KIF_LLM=%q\n' "ollama:$MODEL"
+    printf 'NL2KIF_LLM_URL=%q\n' "$OLLAMA_URL"
+    printf 'NL2KIF_USE_SIGMA=%q\n' "$USE_SIGMA"
+    printf 'NL2KIF_SIGMA_BIN=%q\n' "${SIGMA_BIN:-}"
+    printf 'NL2KIF_SIGMA_DB=%q\n' "$SIGMA_DB"
+    printf 'NL2KIF_LOG_DIR=%q\n' "$LOG_DIR"
+    printf 'NL2KIF_SIGMA_HOME=%q\n' "${NL2KIF_SIGMA_HOME:-}"
+  } > "$SETTINGS_FILE"
+fi
 
 step "Ready"
 info "LLM simplifier:   $([ "$USE_LLM" = 1 ] && echo "on ($MODEL)" || echo off)"

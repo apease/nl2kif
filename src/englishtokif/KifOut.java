@@ -20,7 +20,9 @@ final class KifOut implements AutoCloseable {
     private final Path file;
     private final PrintWriter out;
     private String original;                 // the sentence being translated, as in the source
-    private int sentences, translated, failed, questions, withNewTerms;
+    private int sentences, translated, failed, questions, withNewTerms, formulas, simplified;
+    /** What happened to the current sentence's parts: one translated, one failed. */
+    private boolean partOk, partFailed;
 
     KifOut(Path file, String source, String settings) throws IOException {
         this.file = file;
@@ -42,6 +44,7 @@ final class KifOut implements AutoCloseable {
      * cleaned-up form of the original (footnote marks and parentheses removed).
      */
     void begin(String originalSentence, String text) {
+        tally();
         original = originalSentence;
         sentences++;
         out.println();
@@ -60,6 +63,7 @@ final class KifOut implements AutoCloseable {
     void simplified(String input, String rewrite) {
         ensureBegun(input);
         out.println("; simplified by the LLM to: " + oneLine(rewrite));
+        simplified++;
     }
 
     /** One sentence of the LLM's rewrite, when it made several. */
@@ -81,12 +85,13 @@ final class KifOut implements AutoCloseable {
                         + " -- probably a word the grammar does not know; check the translation");
         }
         if (v != null && v.ran() && v.errors() > 0) {
-            failed++;
+            partFailed = true;
             out.println("; failed sigma-rs's checks (" + v.summary() + "), so it is left as a comment:");
             for (String m : v.messages()) out.println(";   " + oneLine(m));
             out.println("; " + best.kif);
         } else {
-            translated++;
+            partOk = true;
+            formulas++;
             if (v != null && v.ran() && v.warnings() > 0) {
                 out.println("; sigma-rs: " + v.summary());
                 for (String m : v.messages()) out.println(";   " + oneLine(m));
@@ -99,7 +104,7 @@ final class KifOut implements AutoCloseable {
     /** A sentence with no translation, and why. */
     void untranslated(String sentence, String why, List<String> rejections) {
         ensureBegun(sentence);
-        failed++;
+        partFailed = true;
         out.println("; no translation: " + oneLine(why));
         rejectionNotes(rejections);
         out.flush();
@@ -126,12 +131,22 @@ final class KifOut implements AutoCloseable {
     }
 
     /** Called when the next sentence starts without begin(). */
-    void end() { original = null; }
+    void end() { tally(); original = null; }
+
+    /** Count the sentence just finished: translated (every part), or not. */
+    private void tally() {
+        if (partOk && !partFailed) translated++;
+        else if (partFailed) failed++;
+        partOk = partFailed = false;
+    }
 
     String summary() {
-        return sentences + " sentence" + (sentences == 1 ? "" : "s") + ": " + translated + " translated"
-               + (withNewTerms > 0 ? " (" + withNewTerms + " with new terms)" : "") + ", " + failed + " not"
-               + (questions > 0 ? ", " + questions + " question" + (questions == 1 ? "" : "s") : "");
+        tally();
+        return sentences + " sentence" + (sentences == 1 ? "" : "s") + ": " + translated + " translated, " + failed + " not"
+               + (questions > 0 ? ", " + questions + " question" + (questions == 1 ? "" : "s") : "")
+               + "; " + formulas + " formula" + (formulas == 1 ? "" : "s")
+               + (simplified > 0 ? "; " + simplified + " simplified by the LLM" : "")
+               + (withNewTerms > 0 ? "; " + withNewTerms + " with new terms" : "");
     }
 
     @Override public void close() {

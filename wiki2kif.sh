@@ -7,11 +7,18 @@
 #   --json FILE read a saved MediaWiki API answer instead of fetching the page (offline use)
 #   --keep-going  don't stop at the reference sections (References, Other websites, ...)
 #   --development use SUMO's development/ .kif files too (sumo-dev.grammar, and sigma-rs's
-#                 SUMO-dev.lmdb when sigma-rs is used), as start.sh --development does
+#                 SUMO-dev.lmdb), as start.sh --development does
+#   --no-llm    don't simplify sentences the grammar cannot read with the LLM
+#   --no-sigma  don't check the translations with sigma-rs
+#   --model NAME  the Ollama model for simplification (default: start.sh's, llama3.1:8b)
 #   -h, --help  this help
-# Everything after "--" goes to "nl2kif translate", for example
-#   ./wiki2kif.sh https://simple.wikipedia.org/wiki/Mars -- --llm ollama:llama3.1:8b
-#   ./wiki2kif.sh https://simple.wikipedia.org/wiki/Mars -- --validate --sigma ~/.sigmakee/bin/sumo
+# Everything after "--" goes to "nl2kif translate", for example: -- --named-individuals
+#
+# The LLM simplifier and sigma-rs are on by default: ./start.sh --setup-only sets them up
+# first (it starts Ollama and pulls the model if needed, installs sigma-rs if needed, and
+# loads the grammar's .kif files into sigma-rs). A sentence the grammar cannot read, or
+# whose translation sigma-rs rejects, is rewritten by the LLM and tried again. If either
+# can't be set up, the page is translated without it, and the script says so.
 #
 # The page's plain text comes from the MediaWiki API (action=query&prop=extracts&explaintext).
 # It is split into sentences; headings and the reference sections are skipped. Each sentence
@@ -20,7 +27,7 @@
 # translation, or comments saying why there is none (words not in the lexicon, no
 # construction that covers it, ProcessTypes rejections, sigma-rs errors).
 #
-# Needs: curl, python3, and NL2KIF built (./start.sh --setup-only does it).
+# Needs: curl and python3; start.sh sets up the rest (a JDK must be installed, or it offers to).
 # Environment: NL2KIF_HOME (default ~/.nl2kif) for logs; GRAMMAR (default ./sumo.grammar).
 
 set -euo pipefail
@@ -32,9 +39,9 @@ LOG_DIR="$NL2KIF_HOME/logs"
 UA="nl2kif-wiki2kif/1.0 (https://github.com/apease/nl2kif)"
 
 die() { echo "error: $1" >&2; shift; for h in "$@"; do echo "  -> $h" >&2; done; exit 1; }
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-OUT="" JSON="" URL="" KEEP_GOING=0 DEVELOPMENT=0
+OUT="" JSON="" URL="" KEEP_GOING=0 DEVELOPMENT=0 USE_LLM=1 USE_SIGMA=1 MODEL=""
 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -42,6 +49,9 @@ while [ $# -gt 0 ]; do
     --json) [ $# -ge 2 ] || die "--json needs a file"; JSON="$2"; shift 2 ;;
     --keep-going) KEEP_GOING=1; shift ;;
     --development) DEVELOPMENT=1; shift ;;
+    --no-llm) USE_LLM=0; shift ;;
+    --no-sigma) USE_SIGMA=0; shift ;;
+    --model) [ $# -ge 2 ] || die "--model needs a name"; MODEL="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     --) shift; EXTRA=("$@"); break ;;
     -*) die "unknown option $1" "see ./wiki2kif.sh --help" ;;
@@ -50,32 +60,44 @@ while [ $# -gt 0 ]; do
 done
 
 command -v python3 >/dev/null 2>&1 || die "python3 is needed to read the page" "install Python 3"
-if [ "$DEVELOPMENT" = 1 ]; then GRAMMAR="${GRAMMAR_GIVEN:-$HERE/sumo-dev.grammar}"; fi
-# sigma-rs, if used, must have the grammar's files: its database for this set of files
-if printf '%s\n' ${EXTRA[@]+"${EXTRA[@]}"} | grep -qx -- '--sigma\|--validate' && ! printf '%s\n' ${EXTRA[@]+"${EXTRA[@]}"} | grep -qx -- '--sigma-db'; then
-  EXTRA+=(--sigma-db "$NL2KIF_HOME/sigma/SUMO$([ "$DEVELOPMENT" = 1 ] && echo -dev).lmdb")
-fi
-command -v java >/dev/null 2>&1 || die "java is needed to run nl2kif" "run ./start.sh --setup-only, which installs or explains what is missing"
-[ -f "$GRAMMAR" ] || die "the grammar $GRAMMAR has not been built" \
-  "run ./build.sh$([ "$DEVELOPMENT" = 1 ] && echo " --development") (or set GRAMMAR=/path/to/sumo.grammar)"
-# compile when the sources changed since the last build (by checksum: unzip keeps old file times),
-# with the same stamp as start.sh
-SOURCES_SUM="$(cat "$HERE"/src/englishtokif/*.java | cksum | cut -d' ' -f1)"
-if [ ! -f "$HERE/build/englishtokif/Main.class" ] || [ "$(cat "$HERE/build/.compiled" 2>/dev/null)" != "$SOURCES_SUM" ]; then
-  echo "compiling NL2KIF..." >&2
-  mkdir -p "$HERE/build"
-  javac -encoding UTF-8 -d "$HERE/build" "$HERE"/src/englishtokif/*.java || die "compiling NL2KIF failed" "run ./start.sh --rebuild for details"
-  echo "$SOURCES_SUM" > "$HERE/build/.compiled"
-fi
-
 if [ -z "$URL" ] && [ -z "$JSON" ]; then
   [ -t 0 ] || die "no URL given" "./wiki2kif.sh https://simple.wikipedia.org/wiki/PAGE"
   read -r -p "URL of a Simple English Wikipedia page: " URL
 fi
 
-# the wiki's address and the page title, from the URL
+# ---------------------------------------------------------------- NL2KIF, the LLM and sigma-rs
+# start.sh --setup-only does the setting up (compiling, the grammar, Ollama and its model,
+# sigma-rs and its knowledge base), and writes what it set up to a settings file
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/wiki2kif.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
+SETUP=(--setup-only --settings-file "$WORK/settings")
+[ "$USE_LLM" = 0 ] && SETUP+=(--no-llm)
+[ "$USE_SIGMA" = 0 ] && SETUP+=(--no-sigma)
+[ "$DEVELOPMENT" = 1 ] && SETUP+=(--development)
+[ -n "$MODEL" ] && SETUP+=(--model "$MODEL")
+echo "setting up NL2KIF$([ "$USE_LLM" = 1 ] && echo ", the LLM")$([ "$USE_SIGMA" = 1 ] && echo " and sigma-rs") with ./start.sh --setup-only..." >&2
+if ! "$HERE/start.sh" "${SETUP[@]}" >&2; then
+  die "setting up NL2KIF failed (the messages above say why)" "fix that, or turn off what failed: --no-llm, --no-sigma"
+fi
+[ -f "$WORK/settings" ] || die "start.sh did not report its settings" "update start.sh (./update.sh) and try again"
+# shellcheck disable=SC1091
+. "$WORK/settings"
+# sigma-rs runs with the home start.sh gave it (not ~/.sigmakee, whose config.xml it may not read)
+[ -n "${NL2KIF_SIGMA_HOME:-}" ] && export NL2KIF_SIGMA_HOME
+[ -n "$GRAMMAR_GIVEN" ] && NL2KIF_GRAMMAR="$GRAMMAR_GIVEN"
+GRAMMAR="$NL2KIF_GRAMMAR"
+[ -f "$GRAMMAR" ] || die "the grammar $GRAMMAR has not been built" "run ./build.sh$([ "$DEVELOPMENT" = 1 ] && echo " --development")"
+given() { printf '%s\n' ${EXTRA[@]+"${EXTRA[@]}"} | grep -qx -- "$1"; }
+TOOLS=()
+if [ "$NL2KIF_USE_LLM" = 1 ] && ! given --llm; then TOOLS+=(--llm "$NL2KIF_LLM" --llm-url "$NL2KIF_LLM_URL"); fi
+if [ "$NL2KIF_USE_SIGMA" = 1 ] && ! given --sigma; then
+  TOOLS+=(--validate --sigma "$NL2KIF_SIGMA_BIN" --sigma-db "$NL2KIF_SIGMA_DB")
+fi
+LLM_STATE="$([ "$NL2KIF_USE_LLM" = 1 ] && echo "on (${NL2KIF_LLM#ollama:})" || { [ "$USE_LLM" = 1 ] && echo "off: it could not be set up (see above)" || echo "off (--no-llm)"; })"
+SIGMA_STATE="$([ "$NL2KIF_USE_SIGMA" = 1 ] && echo on || { [ "$USE_SIGMA" = 1 ] && echo "off: it could not be set up (see above)" || echo "off (--no-sigma)"; })"
+echo "LLM simplifier: $LLM_STATE; sigma-rs checks: $SIGMA_STATE" >&2
+
+# the wiki's address and the page title, from the URL
 if [ -n "$URL" ]; then
   python3 - "$URL" > "$WORK/page" <<'PY' || die "that does not look like a Wikipedia page URL: $URL" "give one such as https://simple.wikipedia.org/wiki/Mars"
 import sys, urllib.parse as u
@@ -188,7 +210,7 @@ echo "$(java -cp "$HERE/build" englishtokif.Main --version 2>/dev/null | grep '^
 echo "translating $(wc -l < "$WORK/input.tsv" | tr -d ' ') sentences of \"$PAGE_TITLE\" into $OUT ..." >&2
 cd "$HERE"
 java -cp "$HERE/build" englishtokif.Main translate "$GRAMMAR" --no-transcript --kif-out "$OUT" \
-     --source "$SOURCE" --log "$LOG" ${EXTRA[@]+"${EXTRA[@]}"} < "$WORK/input.tsv" > "$WORK/translate.out" \
+     --source "$SOURCE" --log "$LOG" ${TOOLS[@]+"${TOOLS[@]}"} ${EXTRA[@]+"${EXTRA[@]}"} < "$WORK/input.tsv" > "$WORK/translate.out" \
   || { tail -n 20 "$WORK/translate.out" >&2; die "nl2kif failed; its messages are above, and the log is $LOG"; }
 if [ ! -s "$OUT" ] || ! grep -q '^; sentence 1: ' "$OUT"; then
   echo "--- nl2kif's output:" >&2; tail -n 20 "$WORK/translate.out" >&2

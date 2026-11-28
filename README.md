@@ -369,9 +369,16 @@ everyone, everybody, someone, somebody, nobody and "no one" quantify over `Human
 ```
 ./wiki2kif.sh https://simple.wikipedia.org/wiki/Honey_bee         # -> Honey_bee.kif
 ./wiki2kif.sh                                                      # asks for the URL
-./wiki2kif.sh -o bees.kif URL -- --llm ollama:llama3.1:8b --validate --sigma ~/.sigmakee/bin/sumo
+./wiki2kif.sh --no-llm --no-sigma URL                              # the grammar alone
+./wiki2kif.sh --model qwen2.5:7b URL                               # another Ollama model
 ./wiki2kif.sh --json page.json                                     # a saved API answer, offline
 ```
+
+**The LLM simplifier and sigma-rs are on by default.** The script first runs `./start.sh --setup-only`, which compiles NL2KIF, builds or updates the grammar, and does the following:
+- **Ollama:** starts it if it isn't running, and downloads the model the first time. A server already running with the model is enough, even without the `ollama` program.
+- **sigma-rs:** installs it if needed, and loads the grammar's `.kif` files into its knowledge base.
+
+A sentence the grammar cannot read, or whose translation sigma-rs rejects, is then rewritten by the LLM and tried again. If Ollama or sigma-rs can't be set up, the page is translated without it, and the script says which is off and why. `--no-llm` and `--no-sigma` turn them off; the Ollama server is left running for the next page.
 
 1. **Fetch:** the page's plain text comes from the MediaWiki API (`action=query&prop=extracts&explaintext`). curl and python3 are needed.
 2. **Split:**
@@ -379,7 +386,7 @@ everyone, everybody, someone, somebody, nobody and "no one" quantify over `Human
    - The text stops at the reference sections (References, Other websites, Related pages, ...); `--keep-going` keeps them.
    - Sentences are split with abbreviations ("Dr.", "U.S.") and initials ("J. R. Smith") protected.
 3. **Clean:** each sentence loses its footnote marks ("[1]") and parenthetical asides ("(born 1950)"). The original sentence is kept for the file.
-4. **Translate:** the sentences go to `nl2kif translate --kif-out FILE`, with any options given after `--`. `--llm` simplifies sentences the grammar cannot read; `--validate` checks the translations with sigma-rs.
+4. **Translate:** the sentences go to `nl2kif translate --kif-out FILE` with the LLM and sigma-rs (unless turned off), and with any options given after `--`.
 
 **The .kif file** is named after the page's title (`Honey bee` → `Honey_bee.kif`) unless `-o` is given. Each sentence is a comment (`; sentence 3: ...`, with `; read as: ...` when it was cleaned), followed by:
 - **its translation**, with notes when the LLM simplified it, when it invents new terms (a word the grammar doesn't know), or how many interpretations the ProcessTypes sheet rejected;

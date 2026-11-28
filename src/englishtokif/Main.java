@@ -392,7 +392,7 @@ public class Main {
                 if (named) settings.add("--named-individuals");
                 if (validate) settings.add("--validate");
                 if (simplifier != null) settings.add("--llm " + simplifier.llm().describe());
-                kifOut = new KifOut(kifOutFile, kifSource, String.join(" ", settings));
+                kifOut = new KifOut(kifOutFile, kifSource, String.join("; ", settings));
             }
             currentParser = p;
             try {
@@ -411,7 +411,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-28.7 (nl2kif and sigma-rs load the same .kif files; --development)";
+    static final String VERSION = "2026-11-28.8 (wiki2kif: the LLM and sigma-rs on by default)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;
