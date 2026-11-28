@@ -1,5 +1,5 @@
 SUMO-GRAMMAR	1
-# English -> SUO-KIF state transition grammar: 11428 states, 1821 templates, 162285 term phrases, 58112 taxonomy terms
+# English -> SUO-KIF state transition grammar: 11428 states, 1821 templates, 162285 term phrases, 58115 taxonomy terms
 TEMPLATE	EnglishWrittenLanguage	muscleOrigin	the &%origin of %1 is %2
 TEMPLATE	EnglishWrittenLanguage	muscleInsertion	the &%insertion point of %1 is %2
 TEMPLATE	EnglishWrittenLanguage	constellation	%2 %n{doesn't} appear%p{s} as a %3 shape located at %1
@@ -71538,6 +71538,7 @@ TERM	IburiPort	iburi port	0.5
 TERM	IbusukiPort	ibusuki port	0.5
 TERM	IcchodaPort	icchoda port	0.5
 TERM	IcdasJettyPort	icdas jetty port	0.5
+TERM	IceCream	ice cream	1
 TERM	IchiharaPort	ichihara port	0.5
 TERM	IchikawaPort	ichikawa port	0.5
 TERM	IchikikushikinoPort	ichikikushikino port	0.5
@@ -142762,7 +142763,6 @@ TERM	Bear	ice bear	1
 TERM	Ice	ice cap	1
 TERM	Refrigerator	ice chest	1
 TERM	Coffee	ice coffee	1
-TERM	IceCream	ice cream	1
 TERM	Ice	ice crystal	1
 TERM	Water	ice cube	1
 TERM	Ice	ice field	1
@@ -309349,6 +309349,8 @@ INSTANCE	AccommodationAndFoodServices	IndustryAttribute
 INSTANCE	OtherServicesExceptPublicAdministration	IndustryAttribute
 INSTANCE	PublicAdministration	IndustryAttribute
 INSTANCE	Now	TimeInterval
+INSTANCE	MyWheel	Wheel
+INSTANCE	MyCar	Automobile
 INSTANCE	Zero	NonnegativeInteger
 INSTANCE	One	PositiveInteger
 INSTANCE	Ten	PositiveInteger
@@ -327437,6 +327439,7 @@ SUBCLASS	WebDocumentAttribute	InternalAttribute
 SUBCLASS	DocumentCategory	WebDocumentAttribute
 SUBCLASS	TobaccoProduct	Artifact
 SUBCLASS	WaterParkTicket	Ticket
+SUBCLASS	IceCream	PreparedFood
 SUBATTRIBUTE	StandardAnatomicalPosition	Standing
 SUBATTRIBUTE	Prone	Prostrate
 SUBATTRIBUTE	Supine	Prostrate

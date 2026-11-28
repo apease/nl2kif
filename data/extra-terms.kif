@@ -3,3 +3,10 @@
 ; without loading that file.
 (termFormat EnglishLanguage Automobile "car")
 (termFormat EnglishLanguage Automobile "automobile")
+
+; Terms that WordNet's mappings use but that SUMO defines only in its development/
+; files, which the grammar is not built from. The axioms are SUMO's own
+; (development/Society.kif). Without them "ice cream" would be the undefined symbol
+; IceCream, and "Everyone eats ice cream." could not say that what is eaten is ice cream.
+(subclass IceCream PreparedFood)
+(documentation IceCream EnglishLanguage "A frozen dessert containing cream and sugar and flavoring.")

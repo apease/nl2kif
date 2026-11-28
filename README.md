@@ -305,6 +305,17 @@ A question typed to `translate` is read as chat mode reads it, never simplified 
 - **Device states:** "X is on/off/open/closed" (and "switched on", "turned off") for a device gives `deviceState` with SUMO's `DeviceOn`, `DeviceOff`, `DeviceOpen` or `DeviceClosed`. SUMO's `On` is a position, as in "on the table".
 - **Word preferences:** `data/word-preferences.csv` sets a word sense's prior (`PHRASE,SYMBOL,PRIOR`) whenever the grammar is loaded, with no rebuild. It makes "television" the `TelevisionSet` rather than WordNet's favourite, the `TelevisionReceiver` component.
 
+### Everyone, someone, nobody
+
+| English | SUO-KIF |
+|---|---|
+| Everyone eats ice cream. / Everybody ... | `(=> (instance ?H Human) (exists (?E ?I) (and (instance ?I IceCream) (instance ?E Eating) (agent ?E ?H) (patient ?E ?I))))` |
+| Someone eats ice cream. / Somebody ... | `(exists (?H ?E ?I) (and (instance ?H Human) ...))` |
+| Nobody walks. / No one walks. | `(not (exists (?H ?W) (and (instance ?H Human) (instance ?W Walking) (agent ?W ?H))))` |
+| John sees everyone. | `... (forall (?H) (=> (instance ?H Human) ...))` |
+
+everyone, everybody, someone, somebody, nobody and "no one" quantify over `Human`; everything, something and nothing quantify over `Object`. They are never read as names.
+
 ### Definitions, purposes, and no invented terms
 
 | English | SUO-KIF |
@@ -321,7 +332,10 @@ A question typed to `translate` is read as chat mode reads it, never simplified 
   - A vague object ("things", "stuff") is dropped.
 - **No reading with a term SUMO lacks:** whatever construction built a reading, it is dropped if any of its symbols is not one of these:
   - a SUMO term;
-  - one of this project's lexicon terms (`data/*.kif`, such as `MyCar`);
+  - a term declared in this project's `data/*.kif`, such as `MyCar`, or `IceCream`, which SUMO defines only in its `development/` files (sigma-rs is given these files too);
+  - a relation SUMO gives an English format for.
+
+  A word WordNet maps to a term the loaded SUMO files don't define (166 of 58,283 mapped terms) gets no reading from that mapping.
   - a constant for a name that the reading explains with `(names "..." X)`.
 
   The terms rejected this way are reported with the sentence: in the `.kif` file, and to the LLM.

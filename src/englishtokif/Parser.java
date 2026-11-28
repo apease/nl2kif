@@ -182,6 +182,14 @@ public class Parser {
         "a", Quant.EXISTS, "an", Quant.EXISTS, "some", Quant.SOME,
         "every", Quant.EVERY, "each", Quant.EVERY, "all", Quant.EVERY,
         "no", Quant.NO, "several", Quant.FEW);
+    /** Pronouns that quantify: {quantifier, class, variable name}. */
+    private static final Map<String, String[]> QUANTIFIED_PRONOUNS = Map.of(
+        "everyone", new String[]{"EVERY", "Human", "H"}, "everybody", new String[]{"EVERY", "Human", "H"},
+        "someone", new String[]{"SOME", "Human", "H"}, "somebody", new String[]{"SOME", "Human", "H"},
+        "no one", new String[]{"NO", "Human", "H"}, "nobody", new String[]{"NO", "Human", "H"},
+        "everything", new String[]{"EVERY", "Object", "X"}, "something", new String[]{"SOME", "Object", "X"},
+        "nothing", new String[]{"NO", "Object", "X"});
+
     /** Words that cannot be part of an invented symbol. */
     private static final Set<String> FUNCTION_WORDS = Set.of(
         "a", "an", "the", "and", "or", "if", "then", "not", "is", "are", "am", "my", "your",
@@ -329,7 +337,7 @@ public class Parser {
     }
 
     private java.util.Set<String> dropped = new java.util.TreeSet<>();
-    private java.util.Set<String> lexiconSymbols;
+    private java.util.Set<String> templateRelations;
 
     /** Terms of the readings the last parse dropped because they are not SUMO's (empty if none). */
     public List<String> droppedTerms() { return new ArrayList<>(dropped); }
@@ -341,30 +349,31 @@ public class Parser {
      * know is one.
      */
     public boolean isLexiconTerm(String sym) {
-        if (lexiconSymbols == null) unknownSymbols("");
-        return lexiconSymbols.contains(sym) && !tax.isKnown(sym);
+        return false;      // the project's terms are declared in data/*.kif, which sigma-rs is given too
     }
 
     private static final Pattern SYMBOL = Pattern.compile("(?<![?\\w$-])([A-Za-z][\\w-]*)");
     private static final Set<String> LOGICAL = Set.of("and", "or", "not", "exists", "forall", "=>", "<=>", "equal");
 
     /**
-     * The symbols of a formula that are neither SUMO terms nor terms of the
-     * grammar's lexicon (data/*.kif) nor constants for names, which the
-     * formula itself introduces with (names "Roaring Creek" RoaringCreek).
+     * The symbols of a formula that are neither terms of the grammar's
+     * taxonomy (SUMO, and the declarations in data/*.kif) nor constants for
+     * names, which the formula itself introduces with (names "Roaring Creek"
+     * RoaringCreek). A word WordNet maps to a term the loaded SUMO files do not
+     * define is no term either.
      * A noun phrase never makes a term, so a reading with any such symbol,
      * whichever construction built it, is not a translation.
      */
     List<String> unknownSymbols(String kif) {
-        if (lexiconSymbols == null) {
-            lexiconSymbols = new HashSet<>();
-            for (List<String> syms : grammar.lexicon().values()) lexiconSymbols.addAll(syms);
+        if (templateRelations == null) {                 // relations SUMO gives English for (a format), declared or not
+            templateRelations = new HashSet<>();
+            for (Template tp : grammar.templates()) templateRelations.add(tp.relation);
         }
         List<String> out = new ArrayList<>();
         Matcher m = SYMBOL.matcher(kif.replaceAll("\"[^\"]*\"", "\"\""));
         while (m.find()) {
             String t = m.group(1);
-            if (LOGICAL.contains(t) || tax.isKnown(t) || lexiconSymbols.contains(t) || out.contains(t)) continue;
+            if (LOGICAL.contains(t) || tax.isKnown(t) || templateRelations.contains(t) || out.contains(t)) continue;
             if (kif.contains("\" " + t + ")")) continue;                 // (names "..." T): a proper noun
             out.add(t);
         }
@@ -3650,6 +3659,16 @@ public class Parser {
             String first = low[i];
 
             // deictic pronoun
+            // "everyone", "someone", "nobody", "no one", "everything": a quantified person or thing
+            String qp = len == 1 ? first : len == 2 ? first + " " + low[i + 1] : null;
+            if (qp != null && QUANTIFIED_PRONOUNS.containsKey(qp)) {
+                String[] q = QUANTIFIED_PRONOUNS.get(qp);
+                String var = "?@n" + i + "x" + k;
+                varClass.put(var, "=" + q[2]);
+                Ref r = new Ref(var, q[1], Quant.valueOf(q[0]), false, i, List.of());
+                out.add(new Term(var, KNOWN + 1, List.of(), List.of(r), null, q[1]));
+                return out;
+            }
             if (len == 1 && DEICTIC.containsKey(first)) {
                 Ref r = deictic(first);
                 out.add(new Term(r.var, KNOWN + 0.5, List.of(), List.of(r), null, r.cls));
@@ -3753,7 +3772,8 @@ public class Parser {
             if (!NamedEntities.capitalized(toks[p]) && !NamedEntities.CONNECTIVES.contains(low[p])) return;
         String f = low[i];
         if (DETERMINERS.contains(f) || POSSESSIVE.containsKey(f) || QUANTIFIERS.containsKey(f) || DEICTIC.containsKey(f)
-                || FUNCTION_WORDS.contains(f) || BE.contains(f)) return;
+                || FUNCTION_WORDS.contains(f) || BE.contains(f) || QUANTIFIED_PRONOUNS.containsKey(f)
+                || (len >= 2 && QUANTIFIED_PRONOUNS.containsKey(f + " " + low[i + 1]))) return;
         if (!grammar.lookupTerm(join(i, k)).isEmpty()) return;          // SUMO or WordNet has the whole name
         boolean firstName = grammar.firstName(f) != null;
         if (firstName && len == 1) return;                               // "John": the first-name rule

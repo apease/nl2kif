@@ -540,6 +540,7 @@ public final class Chat {
         String backend = null;
         try { if (prover != null) backend = SigmaRs.backendName(prover); }
         catch (IllegalArgumentException e) { System.err.println("error: " + e.getMessage()); System.exit(2); }
+        sigmaArgs.addAll(SigmaRs.projectFiles(grammarFile));
         Path tenseKif = Path.of("data", "tense.kif");
         if (tense == Parser.TenseMode.NOW && Files.exists(tenseKif)) { sigmaArgs.add("-f"); sigmaArgs.add(tenseKif.toString()); }
         SigmaRs sigma = new SigmaRs(sigmaExe, sigmaArgs, backend, timeout);

@@ -566,3 +566,20 @@ The saw is used to cut wood.
 # note: only for Objects: a process has no instrument
 Running is used to stay healthy.
 => (none)
+
+## category: Quantified pronouns
+## options: --tense ignore
+# note: everyone/everybody: every person; "ice cream" is IceCream, which SUMO defines only in development/Society.kif (copied into data/extra-terms.kif)
+Everyone eats ice cream.
+=> (=> (instance ?H Human) (exists (?E ?I) (and (instance ?I IceCream) (instance ?E Eating) (agent ?E ?H) (patient ?E ?I))))
+Everybody walks.
+=> (=> (instance ?H Human) (exists (?W) (and (instance ?W Walking) (agent ?W ?H))))
+Someone eats ice cream.
+=> (exists (?H ?E ?I) (and (instance ?H Human) (instance ?I IceCream) (instance ?E Eating) (agent ?E ?H) (patient ?E ?I)))
+Nobody walks.
+=> (not (exists (?H ?W) (and (instance ?H Human) (instance ?W Walking) (agent ?W ?H))))
+No one walks.
+=> (not (exists (?H ?W) (and (instance ?H Human) (instance ?W Walking) (agent ?W ?H))))
+# note: as an object, everyone scopes inside the subject
+John sees everyone.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (forall (?H) (=> (instance ?H Human) (exists (?S) (and (instance ?S Seeing) (agent ?S ?JOHN) (patient ?S ?H)))))))

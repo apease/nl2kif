@@ -322,6 +322,7 @@ public class Main {
                 System.exit(2);
             }
             // the constant Now of --tense now is declared in data/tense.kif, which SUMO lacks
+            sigmaArgs.addAll(SigmaRs.projectFiles(Path.of(args[1])));
             Path tenseKif = Path.of("data", "tense.kif");
             if (tense == Parser.TenseMode.NOW && java.nio.file.Files.exists(tenseKif)) {
                 sigmaArgs.add("-f");
@@ -398,7 +399,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-28.5 (no terms from noun phrases; sigma-rs rejections go back to the LLM)";
+    static final String VERSION = "2026-11-28.6 (everyone, someone, nobody; no undefined WordNet terms)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;

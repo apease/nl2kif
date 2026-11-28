@@ -79,6 +79,22 @@ public final class SigmaRs {
         this.workDir.toFile().deleteOnExit();
     }
 
+    /**
+     * The project's own declarations sigma-rs should read with SUMO: -f for
+     * data/extra-terms.kif (SUMO terms the top-level files lack, such as
+     * IceCream) and data/example.kif (MyCar, MyWheel), from the working
+     * directory or next to the grammar. The grammar is built from them, so
+     * sigma-rs must know their terms too.
+     */
+    public static List<String> projectFiles(Path grammar) {
+        List<String> out = new ArrayList<>();
+        Path parent = grammar.toAbsolutePath().getParent();
+        for (String name : new String[]{"extra-terms.kif", "example.kif"})
+            for (Path c : new Path[]{Path.of("data", name), parent == null ? null : parent.resolve("data").resolve(name)})
+                if (c != null && Files.isRegularFile(c)) { out.add("-f"); out.add(c.toString()); break; }
+        return out;
+    }
+
     /** Prover backend names: vampire is sigma-rs's "subprocess" backend. */
     public static String backendName(String prover) {
         return switch (prover.toLowerCase()) {

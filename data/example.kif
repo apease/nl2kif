@@ -2,3 +2,6 @@
 (format EnglishLanguage part "%1 is %n a &%part of %2")
 (termFormat EnglishLanguage MyWheel "my wheel")
 (termFormat EnglishLanguage MyCar "my car")
+; what they are, so that the grammar's taxonomy (and sigma-rs, given this file) knows them
+(instance MyWheel Wheel)
+(instance MyCar Automobile)
