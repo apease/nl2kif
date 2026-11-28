@@ -276,6 +276,22 @@ A question typed to `translate` is read as chat mode reads it, never simplified 
 - **Device states:** "X is on/off/open/closed" (and "switched on", "turned off") for a device gives `deviceState` with SUMO's `DeviceOn`, `DeviceOff`, `DeviceOpen` or `DeviceClosed`. SUMO's `On` is a position, as in "on the table".
 - **Word preferences:** `data/word-preferences.csv` sets a word sense's prior (`PHRASE,SYMBOL,PRIOR`) whenever the grammar is loaded, with no rebuild. It makes "television" the `TelevisionSet` rather than WordNet's favourite, the `TelevisionReceiver` component.
 
+### Definitions, purposes, and no invented terms
+
+| English | SUO-KIF |
+|---|---|
+| A saw is a tool. | `(subclass Saw HandTool)` |
+| A saw is used to cut things. | `(=> (instance ?S Saw) (hasPurpose ?S (exists (?C) (and (instance ?C Cutting) (instrument ?C ?S)))))` |
+| The saw is used to cut wood. | `(exists (?S) (and (instance ?S Saw) (hasPurpose ?S (exists (?W ?C) (and ... (instrument ?C ?S))))))` |
+| A saw is a tool used to cut things. | no reading; the LLM simplifier splits it into the two sentences above |
+
+- **Definitions of a kind:** "A/An X is a/an Y" with two class nouns gives `subclass`. There is none when Y is a role ("A man is a doctor": `attribute`), or when Y is narrower than X ("An animal is a dog").
+- **"X is/are used to VP"** (or "used for VPing") makes X the `instrument` of the process, which is X's `hasPurpose`:
+  - It applies only when X is an Object, since a process has no instrument.
+  - `hasPurpose`'s first argument is Physical, an instance. So for a kind ("a saw", "saws") the statement is about each instance; for "the saw" or a name it is about that one.
+  - A vague object ("things", "stuff") is dropped.
+- **No invented terms from common nouns:** a new term is made only from a proper noun, every word capitalized ("Roaring Creek", "XJ6"). The sentence's first word counts only if the lexicon doesn't know it, so "Honey" in "Honey bees ..." doesn't. A sentence whose common nouns the grammar can't read now has no reading, instead of one with a term like `ToolUsed` or `SixLeg`. The LLM simplifier (`--llm`) then rewrites it. Its prompt shows how to split "X is a Y used to Z".
+
 ### Translating a Wikipedia page: wiki2kif.sh
 
 ```

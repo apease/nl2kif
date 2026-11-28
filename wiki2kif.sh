@@ -48,10 +48,14 @@ done
 command -v python3 >/dev/null 2>&1 || die "python3 is needed to read the page" "install Python 3"
 command -v java >/dev/null 2>&1 || die "java is needed to run nl2kif" "run ./start.sh --setup-only, which installs or explains what is missing"
 [ -f "$GRAMMAR" ] || die "the grammar $GRAMMAR has not been built" "run ./start.sh --setup-only (or set GRAMMAR=/path/to/sumo.grammar)"
-if [ ! -f "$HERE/build/englishtokif/Main.class" ]; then
+# compile when the sources changed since the last build (by checksum: unzip keeps old file times),
+# with the same stamp as start.sh
+SOURCES_SUM="$(cat "$HERE"/src/englishtokif/*.java | cksum | cut -d' ' -f1)"
+if [ ! -f "$HERE/build/englishtokif/Main.class" ] || [ "$(cat "$HERE/build/.compiled" 2>/dev/null)" != "$SOURCES_SUM" ]; then
   echo "compiling NL2KIF..." >&2
   mkdir -p "$HERE/build"
-  javac -d "$HERE/build" "$HERE"/src/englishtokif/*.java || die "compiling NL2KIF failed" "run ./start.sh --rebuild for details"
+  javac -encoding UTF-8 -d "$HERE/build" "$HERE"/src/englishtokif/*.java || die "compiling NL2KIF failed" "run ./start.sh --rebuild for details"
+  echo "$SOURCES_SUM" > "$HERE/build/.compiled"
 fi
 
 if [ -z "$URL" ] && [ -z "$JSON" ]; then
@@ -174,5 +178,9 @@ echo "translating $(wc -l < "$WORK/input.tsv" | tr -d ' ') sentences of \"$PAGE_
 cd "$HERE"
 java -cp "$HERE/build" englishtokif.Main translate "$GRAMMAR" --no-transcript --kif-out "$OUT" \
      --source "$SOURCE" --log "$LOG" ${EXTRA[@]+"${EXTRA[@]}"} < "$WORK/input.tsv" > "$WORK/translate.out" \
-  || die "nl2kif failed; its messages are above, and the log is $LOG"
-echo "wrote $OUT; details of each translation: $LOG" >&2
+  || { tail -n 20 "$WORK/translate.out" >&2; die "nl2kif failed; its messages are above, and the log is $LOG"; }
+if [ ! -s "$OUT" ] || ! grep -q '^; sentence 1: ' "$OUT"; then
+  echo "--- nl2kif's output:" >&2; tail -n 20 "$WORK/translate.out" >&2
+  die "nl2kif did not write $OUT" "rebuild it (./start.sh --rebuild) and try again; the log is $LOG"
+fi
+echo "wrote $OUT ($(tail -n 1 "$OUT" | sed 's/^; //')); details of each translation: $LOG" >&2

@@ -205,14 +205,16 @@ step "Compiling NL2KIF"
 [ -d "$HERE/src/englishtokif" ] || die "No NL2KIF sources at $HERE/src/englishtokif." \
   "Run start.sh from the unpacked nl2kif folder (it uses the folder it is in)."
 STAMP="$BUILD/.compiled"
+# the sources' checksum, not their times: unzip keeps the archive's (older) file times
+SOURCES_SUM="$(cat "$HERE"/src/englishtokif/*.java | cksum | cut -d' ' -f1)"
 need_compile=0
 if [ "$REBUILD" = 1 ] || [ ! -f "$STAMP" ] || [ ! -f "$BUILD/englishtokif/Main.class" ]; then need_compile=1
-elif [ -n "$(find "$HERE/src" -name '*.java' -newer "$STAMP" -print -quit)" ]; then need_compile=1; fi
+elif [ "$(cat "$STAMP" 2>/dev/null)" != "$SOURCES_SUM" ]; then need_compile=1; fi
 if [ "$need_compile" = 1 ]; then
   mkdir -p "$BUILD"
   : > "$LOG_DIR/compile.log"
   if run_logged "compiling NL2KIF" "$LOG_DIR/compile.log" javac -encoding UTF-8 -d "$BUILD" "$HERE"/src/englishtokif/*.java; then
-    touch "$STAMP"; ok "compiled into $BUILD"
+    echo "$SOURCES_SUM" > "$STAMP"; ok "compiled into $BUILD"
   else
     tail_log "$LOG_DIR/compile.log" 15
     die "Compiling NL2KIF failed (full output in $LOG_DIR/compile.log)." \
