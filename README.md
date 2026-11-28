@@ -276,6 +276,31 @@ A question typed to `translate` is read as chat mode reads it, never simplified 
 - **Device states:** "X is on/off/open/closed" (and "switched on", "turned off") for a device gives `deviceState` with SUMO's `DeviceOn`, `DeviceOff`, `DeviceOpen` or `DeviceClosed`. SUMO's `On` is a position, as in "on the table".
 - **Word preferences:** `data/word-preferences.csv` sets a word sense's prior (`PHRASE,SYMBOL,PRIOR`) whenever the grammar is loaded, with no rebuild. It makes "television" the `TelevisionSet` rather than WordNet's favourite, the `TelevisionReceiver` component.
 
+### Translating a Wikipedia page: wiki2kif.sh
+
+```
+./wiki2kif.sh https://simple.wikipedia.org/wiki/Honey_bee         # -> Honey_bee.kif
+./wiki2kif.sh                                                      # asks for the URL
+./wiki2kif.sh -o bees.kif URL -- --llm ollama:llama3.1:8b --validate --sigma ~/.sigmakee/bin/sumo
+./wiki2kif.sh --json page.json                                     # a saved API answer, offline
+```
+
+1. **Fetch:** the page's plain text comes from the MediaWiki API (`action=query&prop=extracts&explaintext`). curl and python3 are needed.
+2. **Split:**
+   - Section headings and short caption lines are skipped.
+   - The text stops at the reference sections (References, Other websites, Related pages, ...); `--keep-going` keeps them.
+   - Sentences are split with abbreviations ("Dr.", "U.S.") and initials ("J. R. Smith") protected.
+3. **Clean:** each sentence loses its footnote marks ("[1]") and parenthetical asides ("(born 1950)"). The original sentence is kept for the file.
+4. **Translate:** the sentences go to `nl2kif translate --kif-out FILE`, with any options given after `--`. `--llm` simplifies sentences the grammar cannot read; `--validate` checks the translations with sigma-rs.
+
+**The .kif file** is named after the page's title (`Honey bee` → `Honey_bee.kif`) unless `-o` is given. Each sentence is a comment (`; sentence 3: ...`, with `; read as: ...` when it was cleaned), followed by:
+- **its translation**, with notes when the LLM simplified it, when it invents new terms (a word the grammar doesn't know), or how many interpretations the ProcessTypes sheet rejected;
+- **or comments saying why it has none:** words not in the lexicon, or no construction covering it, with the ProcessTypes rejections.
+
+A translation that fails sigma-rs's checks, and a question's conjecture, are written as comments, so the file loads cleanly. The file ends with a count of sentences translated and not. The full log of each translation is in `~/.nl2kif/logs/wiki2kif-TITLE.log`.
+
+`translate --kif-out FILE [--source TEXT]` can also be used directly. An input line `ORIGINAL<TAB>TEXT` translates TEXT and cites ORIGINAL. `tests/wiki-sample.json` is a short sample page in the API's format.
+
 ### Answers from Vampire: answer literals and Skolem constants
 
 Questions in translate, chat and status are answered with Vampire's `--question_answering answer_literal`:

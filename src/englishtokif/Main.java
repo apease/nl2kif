@@ -113,6 +113,10 @@ public class Main {
                                                -n  show up to N readings (default 1)
                                                --strict  reject words that are not known terms
                                                --named-individuals  a first name is one constant (Kim), not ?KIM
+                                               --kif-out FILE  also write the translations to a .kif file, each
+                                                   sentence as a comment, with notes on failures; an input
+                                                   line "ORIGINAL<TAB>TEXT" translates TEXT, citing ORIGINAL
+                                               --source TEXT  where the sentences come from, for the file's header
                                                --vampire PATH  Vampire for questions (default: vampire on the PATH)
                                                --vampire-options "OPTS"  its options for questions
                                                    (default: --question_answering answer_literal)
@@ -240,6 +244,8 @@ public class Main {
         Grammar g = loadGrammar(Path.of(args[1]));
         int n = 1;
         boolean strict = false, named = false, noVampireQa = false;
+        Path kifOutFile = null;
+        String kifSource = null;
         String vampirePath = null, vampireOptions = null;
         Parser.TenseMode tense = Parser.TenseMode.IGNORE;
         java.time.LocalDateTime clock = null;
@@ -273,6 +279,8 @@ public class Main {
                 case "--now" -> clock = java.time.LocalDateTime.parse(args[++i]);
                 case "--process-types" -> processTypesArg = args[++i];
                 case "--log" -> logFile = Path.of(args[++i]);
+                case "--kif-out" -> kifOutFile = Path.of(args[++i]);
+                case "--source" -> kifSource = args[++i];
                 case "--llm" -> llmSpec = args[++i];
                 case "--llm-url" -> llmUrl = args[++i];
                 case "--llm-prompt" -> llmPrompt = Path.of(args[++i]);
@@ -341,7 +349,7 @@ public class Main {
             if (processTypesArg != null)
                 o.addAll(List.of("--process-types", processTypesArg.equalsIgnoreCase("none") ? "none"
                                                      : Path.of(processTypesArg).toAbsolutePath().toString()));
-            transcript = new Transcript(transcriptFile, String.join(" ", o), ask ? Transcript.forTerminal(STDIN) : null);
+            transcript = new Transcript(transcriptFile, String.join(" ", o), ask && kifOutFile == null ? Transcript.forTerminal(STDIN) : null);
         }
         try (java.io.PrintWriter log = new java.io.PrintWriter(java.nio.file.Files.newBufferedWriter(logFile))) {
             log.println("# English -> SUO-KIF translation log, " + java.time.LocalDateTime.now().withNano(0));
@@ -352,11 +360,33 @@ public class Main {
             log.println("# Simplifier: " + (simplifier == null ? "none"
                         : simplifier.llm().describe() + ", " + simplify.name().toLowerCase() + ", up to "
                           + llmAttempts + " attempts"));
-            translateAll(p, simplifier, sentences, log);
+            if (kifOutFile != null) {
+                List<String> settings = new ArrayList<>(List.of("--tense " + tense.name().toLowerCase()));
+                if (named) settings.add("--named-individuals");
+                if (validate) settings.add("--validate");
+                if (simplifier != null) settings.add("--llm " + simplifier.llm().describe());
+                kifOut = new KifOut(kifOutFile, kifSource, String.join(" ", settings));
+            }
+            currentParser = p;
+            try {
+                translateAll(p, simplifier, sentences, log);
+            } finally {
+                if (kifOut != null) {
+                    String summary = kifOut.summary();
+                    kifOut.close();
+                    System.err.println("SUO-KIF written to " + kifOutFile + " (" + summary + ")");
+                    kifOut = null;
+                }
+            }
         }
         System.err.println("log written to " + logFile);
         if (transcript != null && transcript.summary() != null) System.err.println(transcript.summary());
     }
+
+    /** The .kif file being written (--kif-out), or null. */
+    static KifOut kifOut;
+    /** The parser in use, for the words it did not know. */
+    static Parser currentParser;
 
     /** Standard input, shared by the sentences and the answers to the transcript's questions. */
     static final BufferedReader STDIN = new BufferedReader(new InputStreamReader(System.in));
@@ -404,11 +434,34 @@ public class Main {
             while (true) {
                 if (prompt) { System.out.print("> "); System.out.flush(); }
                 if ((line = in.readLine()) == null) { if (prompt) System.out.println(); break; }
-                if (!line.isBlank()) translateOne(p, simplifier, line, log);
+                if (!line.isBlank()) translateLine(p, simplifier, line, log);
             }
         } else {
-            for (String s : sentences) translateOne(p, simplifier, s, log);
+            for (String s : sentences) translateLine(p, simplifier, s, log);
         }
+    }
+
+    /**
+     * One input line. With --kif-out, a line "ORIGINAL<TAB>TEXT" gives the
+     * sentence as it appears in the source (written to the .kif file as a
+     * comment) and the text to translate; otherwise the line is both.
+     */
+    static void translateLine(Parser p, Simplifier simplifier, String line, java.io.PrintWriter log) {
+        String text = line;
+        if (kifOut != null) {
+            int tab = line.indexOf('\t');
+            String original = tab < 0 ? line : line.substring(0, tab);
+            text = tab < 0 ? line : line.substring(tab + 1);
+            kifOut.begin(original, text);
+            if (text.isBlank()) { kifOut.untranslated(original, "nothing left to translate after clean-up", List.of()); kifOut.end(); return; }
+        }
+        try {
+            translateOne(p, simplifier, text, log);
+        } catch (RuntimeException e) {
+            System.err.println("error translating \"" + text + "\": " + e);
+            if (kifOut != null) kifOut.untranslated(text, "the translator failed: " + e, List.of());
+        }
+        if (kifOut != null) kifOut.end();
     }
 
     static void translateOne(Parser p, Simplifier simplifier, String sentence, java.io.PrintWriter log) {
@@ -435,12 +488,15 @@ public class Main {
             System.err.println("LLM error: " + o.error());
         }
         if (o.simplified()) System.out.println("  simplified: " + o.chosen().text().replace("\n", " "));
+        if (kifOut != null && o.simplified()) kifOut.simplified(sentence, o.chosen().text().replace("\n", " "));
+        if (kifOut != null && o.error() != null) kifOut.note(sentence, "LLM error: " + o.error());
         else if (o.attempts().stream().anyMatch(a -> a != o.chosen()) || o.error() != null) {
             System.out.println("  (kept as given: no rewrite read better)");
             log.println("   kept as given: no rewrite read better");
         }
         for (Simplifier.Parsed s : o.chosen().sentences()) {
             if (o.chosen().sentences().size() > 1) {
+                if (kifOut != null) kifOut.part(s.sentence());
                 System.out.println("  " + s.sentence());
                 log.println("   -- " + s.sentence());
             }
@@ -483,6 +539,12 @@ public class Main {
         if (rs.isEmpty()) {
             System.out.println("  => no matching template");
             log.println("   result: no reading");
+            if (kifOut != null) {
+                List<String> unknown = currentParser == null ? List.of() : currentParser.unknownWords();
+                kifOut.untranslated(sentence, unknown.isEmpty()
+                    ? "every word is in the lexicon, but no template, copula, event clause or connective pattern covers the sentence"
+                    : "not in the lexicon: " + String.join(", ", unknown), rejections);
+            }
             if (transcript != null) {
                 Transcript.Judgement j = transcript.record(sentence, currentInput, List.of());
                 if (j.correction() != null) remember(sentence, j.correction());
@@ -522,6 +584,7 @@ public class Main {
         }
         Parser.Result best = order.get(0);
         log.println("   result: " + best.kif);
+        if (kifOut != null) kifOut.translated(sentence, best, checked.get(best), rejections, rs.size());
         if (checkConsistency && sigma != null) {
             SigmaRs.Consistency c = sigma.checkConsistency(best.kif, sentence);
             switch (c.verdict()) {
@@ -588,6 +651,7 @@ public class Main {
         log.println("== " + sentence + "   (question)");
         Questions.Rewrite rw = Questions.rewrite(sentence);
         if (rw.kind() == Questions.Kind.UNSUPPORTED) {
+            if (kifOut != null) kifOut.untranslated(sentence, "a question that is not supported: " + rw.message(), List.of());
             System.out.println("  " + rw.message());
             log.println("   not supported: " + rw.message());
             log.flush();
@@ -613,6 +677,7 @@ public class Main {
         if (rs.isEmpty()) {
             List<String> unknown = p.unknownWords();
             System.out.println("  => no reading of the question" + (unknown.isEmpty() ? "" : " (not in the lexicon: " + String.join(", ", unknown) + ")"));
+            if (kifOut != null) kifOut.untranslated(sentence, "a question with no reading" + (unknown.isEmpty() ? "" : "; not in the lexicon: " + String.join(", ", unknown)), List.of());
             log.println("   result: no reading");
             if (transcript != null) transcript.record(asked, asked.equals(sentence) ? null : sentence, List.of());
             log.flush();
@@ -643,6 +708,7 @@ public class Main {
             log.flush();
             return;
         }
+        if (kifOut != null) { kifOut.question(sentence, conj.get(0).kif, forms.get(0)); log.flush(); return; }
         if (sigma != null) answer(p, rw, conj, bodies, forms, log);
         else System.out.println("  (not answered: questions are answered from SUMO and this session's statements by sigma-rs;"
                                 + " give --validate --sigma PATH, as ./start.sh does)");
