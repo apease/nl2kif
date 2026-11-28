@@ -73,6 +73,20 @@ When something fails:
 
 `--check-consistency` adds the prover check. `--rebuild` recompiles and rebuilds the grammar. `./start.sh --help` lists every option and environment variable.
 
+## Building: build.sh
+
+```
+./build.sh                    # compile into build/ when the sources changed
+./build.sh --grammar          # also rebuild sumo.grammar (from $SUMO_DIR, ~/.nl2kif/sumo or ../sumo)
+./build.sh --sumo ~/sumo      # the same, from a given SUMO checkout
+./build.sh --jar              # also make nl2kif.jar: java -jar nl2kif.jar translate sumo.grammar
+./build.sh --test             # also run tests/nl2kif-tests.txt -> status.html (toy provers answer the questions)
+./build.sh --selftest         # also run the template round trips -> selftest.html
+./build.sh --clean --force    # start from nothing
+```
+
+The build is current when `build/.compiled` holds the checksum of the sources, rather than when the sources are older than the build: `unzip` keeps an archive's old file times. `start.sh` and `wiki2kif.sh` use the same stamp, so after `./build.sh` they don't compile again. The grammar is also built when `sumo.grammar` is missing and a SUMO checkout can be found. Give Java more memory with `JAVA_OPTS=-Xmx4g` if needed.
+
 ## Build and run (Java 17+)
 
 ```
