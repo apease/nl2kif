@@ -141,4 +141,4 @@ fi
 if [ "$DO_SELFTEST" = 1 ]; then
   run_status "Running the template round trips" "$HERE/selftest.html" --selftest
 fi
-echo "${B}done.${N}"
+echo "${B}done:${N} $(java -cp "$BUILD" englishtokif.Main --version 2>/dev/null | grep '^nl2kif')"
