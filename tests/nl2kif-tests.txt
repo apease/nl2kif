@@ -1,0 +1,533 @@
+# NL2KIF test problems.
+#
+# Format:
+#   ## category: NAME           starts a group of tests
+#   ## options: OPTIONS         translate options for the tests that follow
+#                               (--tense ignore|now|clock, --now TIME, --strict,
+#                                --process-types FILE|none); reset by each category
+#   SENTENCE                    a test
+#   => KIF                      an expected translation (several => lines: any one is right);
+#                               "=> (none)" means the sentence should get no reading
+#   !> KIF                      a translation known to be wrong (the transcript of the
+#                               translate command records rejected readings this way)
+#   # note: TEXT                shown with the next test on the status page
+#   # anything else             a comment
+#
+# Question-answer tests (answered with Vampire's --question_answering answer_literal when
+# Vampire runs; an answer the statements describe without naming, a Skolem constant, is
+# given by its type and any name: "an unnamed Man", someone named "Adam"):
+#   + STATEMENT                 a statement the next question is answered from (any number)
+#   QUESTION?                   the question
+#   => KIF                      its expected conjecture (optional)
+#   ?> ANSWER                   an acceptable answer (several ?> lines: any one is right):
+#                               yes, no, unknown, a constant (Scotland), someone named "Adam",
+#                               or during CLASS for a when-question; case, quotes and a final
+#                               full stop don't matter
+# The statements are translated (their best reading) and given to sigma-rs's prover
+# with the question, for that test only. Answers are checked only when the status
+# command is given --sigma PATH (and --sigma-db DIR); otherwise they are unchecked.
+# --sigma tools/mock_sigma.py uses the toy prover, which has no SUMO taxonomy.
+# A test with no => line is reported as unchecked, with its translation shown.
+# Translations are compared up to the names of variables, the order of
+# conjuncts and disjuncts, and the order of quantified variables.
+
+## category: Examples from the requirements
+## options: --tense ignore
+# note: the first example in the original request
+my wheel is a part of my car
+=> (part MyWheel MyCar)
+My wheel is on a table.
+=> (exists (?T) (and (instance ?T Table) (orientation MyWheel ?T On)))
+All primates are mammals.
+=> (subclass Primate Mammal)
+Some man owns a car.
+=> (exists (?M ?C) (and (instance ?M Man) (instance ?C Automobile) (possesses ?M ?C)))
+# note: the request's own expected output, with its variable names and conjunct order
+John jumps into Roaring Creek.
+=> (exists (?JUMP ?JOHN ?RC) (and (instance ?RC Creek) (names "Roaring Creek" ?RC) (instance ?JUMP Jumping) (instance ?JOHN Human) (names "John" ?JOHN) (agent ?JUMP ?JOHN) (destination ?JUMP ?RC)))
+# note: the request expected (instance ?B LegislativeBill); in SUMO LegislativeBill is a DeonticAttribute, not a class
+Narendra Modi approves the bill.
+=> (exists (?B ?A) (and (instance NarendraModi Human) (instance ?B Object) (instance ?A ExpressingApproval) (names "Narendra Modi" NarendraModi) (attribute ?B LegislativeBill) (agent ?A NarendraModi) (patient ?A ?B)))
+
+## category: Copula, location and deixis
+## options: --tense ignore
+A book is near there.
+=> (exists (?THERE ?B) (and (instance ?THERE Object) (instance ?B Book) (orientation ?B ?THERE Near)))
+I am located here.
+=> (exists (?I ?HERE) (and (instance ?I Human) (instance ?HERE Object) (located ?I ?HERE)))
+I have a book.
+=> (exists (?I ?B) (and (instance ?I Human) (instance ?B Book) (possesses ?I ?B)))
+I don't want a book.
+=> (exists (?I) (and (instance ?I Human) (not (exists (?B) (and (instance ?B Book) (wants ?I ?B))))))
+My car is red.
+=> (color MyCar Red)
+A red car is on a table.
+=> (exists (?C ?T) (and (instance ?C Automobile) (instance ?T Table) (color ?C Red) (orientation ?C ?T On)))
+Einstein is a physicist.
+=> (attribute Einstein Physicist)
+Paris is a city.
+=> (instance ParisFrance City)
+Every physicist is a scientist.
+=> (=> (and (instance ?P Human) (attribute ?P Physicist)) (attribute ?P Scientist))
+
+## category: Quantifiers
+## options: --tense ignore
+Every man owns a car.
+=> (=> (instance ?M Man) (exists (?C) (and (instance ?C Automobile) (possesses ?M ?C))))
+A few men own a car.
+=> (exists (?G) (and (instance ?G Collection) (greaterThan (CardinalityFn ?G) 1) (forall (?M) (=> (member ?M ?G) (and (instance ?M Man) (exists (?C) (and (instance ?C Automobile) (possesses ?M ?C))))))))
+No primate is a fish.
+=> (disjoint Primate Fish)
+Some primates are not mammals.
+=> (exists (?P) (and (instance ?P Primate) (not (instance ?P Mammal))))
+All men are mortal.
+=> (=> (instance ?M Man) (attribute ?M Mortal))
+
+## category: Connectives
+## options: --tense ignore
+If my wheel is on my car then I want my car.
+=> (=> (orientation MyWheel MyCar On) (exists (?I) (and (instance ?I Human) (wants ?I MyCar))))
+My wheel is on my car and a book is on a table.
+=> (exists (?B ?T) (and (instance ?B Book) (instance ?T Table) (orientation MyWheel MyCar On) (orientation ?B ?T On)))
+I want a book or you want my car.
+=> (or (exists (?I ?B) (and (instance ?I Human) (instance ?B Book) (wants ?I ?B))) (exists (?YOU) (and (instance ?YOU Human) (wants ?YOU MyCar))))
+If a book is on a table then I want the book.
+=> (=> (and (instance ?B Book) (instance ?T Table) (orientation ?B ?T On)) (exists (?I) (and (instance ?I Human) (wants ?I ?B))))
+If all men own cars then a few women want every book.
+=> (=> (forall (?M) (=> (instance ?M Man) (exists (?C) (and (instance ?C Automobile) (possesses ?M ?C))))) (exists (?G) (and (instance ?G Collection) (greaterThan (CardinalityFn ?G) 1) (forall (?W) (=> (member ?W ?G) (and (instance ?W Woman) (forall (?B) (=> (instance ?B Book) (wants ?W ?B)))))))))
+If my wheel is on a table and a book is near there or I want my car then you have the book and my wheel is not located here.
+=> (=> (or (exists (?T ?THERE ?B) (and (instance ?T Table) (instance ?THERE Object) (instance ?B Book) (orientation MyWheel ?T On) (orientation ?B ?THERE Near))) (exists (?I) (and (instance ?I Human) (wants ?I MyCar)))) (exists (?YOU ?B2 ?HERE) (and (instance ?YOU Human) (instance ?B2 Book) (instance ?HERE Object) (possesses ?YOU ?B2) (not (located MyWheel ?HERE)))))
+
+## category: Functions, numbers and classes
+## options: --tense ignore
+the length of my wheel is 3 meters
+=> (length MyWheel (MeasureFn 3 Meter))
+(1 + 2 + 3) is greater than 5
+=> (greaterThan (AdditionFn 1 2 3) 5)
+animal is exhaustively partitioned into vertebrate, invertebrate and worm
+=> (partition Animal Vertebrate Invertebrate Worm)
+the arcsine of 0.5 is not the successor class of the sum of my list
+
+## category: Tense relative to Now
+## options: --tense now
+John walks.
+=> (exists (?JOHN ?W) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (during Now (WhenFn ?W))))
+John walked.
+=> (exists (?JOHN ?W) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (earlier (WhenFn ?W) Now)))
+John is walking.
+=> (exists (?JOHN ?W) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (during Now (WhenFn ?W))))
+John was walking.
+=> (exists (?JOHN ?W) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (earlier (WhenFn ?W) Now)))
+John will walk.
+=> (exists (?JOHN ?W) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (earlier Now (WhenFn ?W))))
+John will be walking.
+=> (exists (?JOHN ?W) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (earlier Now (WhenFn ?W))))
+John didn't walk.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (not (exists (?W) (and (instance ?W Walking) (agent ?W ?JOHN) (earlier (WhenFn ?W) Now))))))
+John won't be walking.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (not (exists (?W) (and (instance ?W Walking) (agent ?W ?JOHN) (earlier Now (WhenFn ?W)))))))
+John owns a car.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (holdsDuring Now (exists (?C) (and (instance ?C Automobile) (possesses ?JOHN ?C))))))
+John owned a car.
+=> (exists (?JOHN ?T) (and (instance ?JOHN Human) (instance ?T TimeInterval) (names "John" ?JOHN) (earlier ?T Now) (holdsDuring ?T (exists (?C) (and (instance ?C Automobile) (possesses ?JOHN ?C))))))
+# note: dates use (instance ?T (YearFn 2024)) because SUMO's time functions denote classes of intervals
+John owned a car in 2024.
+=> (exists (?JOHN ?T) (and (instance ?JOHN Human) (names "John" ?JOHN) (instance ?T (YearFn 2024)) (holdsDuring ?T (exists (?C) (and (instance ?C Automobile) (possesses ?JOHN ?C))))))
+John will own a car.
+=> (exists (?JOHN ?T) (and (instance ?JOHN Human) (instance ?T TimeInterval) (names "John" ?JOHN) (earlier Now ?T) (holdsDuring ?T (exists (?C) (and (instance ?C Automobile) (possesses ?JOHN ?C))))))
+John didn't own a car.
+=> (exists (?JOHN ?T) (and (instance ?JOHN Human) (instance ?T TimeInterval) (names "John" ?JOHN) (earlier ?T Now) (holdsDuring ?T (not (exists (?C) (and (instance ?C Automobile) (possesses ?JOHN ?C)))))))
+Mary was a physicist.
+=> (exists (?MARY ?T) (and (instance ?MARY Human) (instance ?T TimeInterval) (names "Mary" ?MARY) (earlier ?T Now) (holdsDuring ?T (attribute ?MARY Physicist))))
+My car was red.
+=> (exists (?T) (and (instance ?T TimeInterval) (earlier ?T Now) (holdsDuring ?T (color MyCar Red))))
+John walked in 2024.
+=> (exists (?JOHN ?W ?T) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (instance ?T (YearFn 2024)) (agent ?W ?JOHN) (during (WhenFn ?W) ?T)))
+John walked on November 25, 2024.
+=> (exists (?JOHN ?W ?T) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (instance ?T (DayFn 25 (MonthFn November (YearFn 2024)))) (agent ?W ?JOHN) (during (WhenFn ?W) ?T)))
+John walked at 3:30 pm on Monday.
+=> (exists (?JOHN ?W ?T) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (instance ?T (MinuteFn 30 (HourFn 15 Monday))) (agent ?W ?JOHN) (during (WhenFn ?W) ?T)))
+In May 2024, John owned a car.
+=> (exists (?JOHN ?T) (and (instance ?JOHN Human) (names "John" ?JOHN) (instance ?T (MonthFn May (YearFn 2024))) (holdsDuring ?T (exists (?C) (and (instance ?C Automobile) (possesses ?JOHN ?C))))))
+Every man owned a car.
+=> (=> (instance ?M Man) (exists (?T) (and (instance ?T TimeInterval) (earlier ?T Now) (holdsDuring ?T (exists (?C) (and (instance ?C Automobile) (possesses ?M ?C)))))))
+If a book was on a table then I wanted the book.
+=> (=> (and (instance ?T TimeInterval) (earlier ?T Now) (holdsDuring ?T (and (instance ?B Book) (instance ?T2 Table) (orientation ?B ?T2 On)))) (exists (?I ?T3) (and (instance ?I Human) (instance ?T3 TimeInterval) (earlier ?T3 Now) (holdsDuring ?T3 (wants ?I ?B)))))
+John walked yesterday.
+=> (exists (?JOHN ?W ?T) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (instance ?T Day) (exists (?D) (and (instance ?D Day) (during Now ?D) (meetsTemporally ?T ?D))) (agent ?W ?JOHN) (during (WhenFn ?W) ?T)))
+The movie was interesting.
+=> (exists (?M ?T) (and (instance ?M MotionPicture) (instance ?T TimeInterval) (earlier ?T Now) (holdsDuring ?T (exists (?A) (and (instance ?A SubjectiveAssessmentAttribute) (attribute ?M ?A))))))
+
+## category: Events and case roles (ProcessTypes)
+## options: --tense ignore
+A man walks.
+=> (exists (?M ?W) (and (instance ?M Man) (instance ?W Walking) (agent ?W ?M)))
+Some man walks to a store.
+=> (exists (?M ?S ?W) (and (instance ?M Man) (instance ?S Store) (instance ?W Walking) (agent ?W ?M) (destination ?W ?S)))
+# note: instrument from the Eating row "with Fork instrument"
+John eats with a fork.
+=> (exists (?J ?F ?E) (and (instance ?J Human) (instance ?F Fork) (instance ?E Eating) (names "John" ?J) (agent ?E ?J) (instrument ?E ?F)))
+# note: both people are agents
+John eats with Mary.
+=> (exists (?J ?M ?E) (and (instance ?J Human) (instance ?M Human) (instance ?E Eating) (names "John" ?J) (names "Mary" ?M) (agent ?E ?J) (agent ?E ?M)))
+John gets on the boat.
+=> (exists (?J ?B ?G) (and (instance ?J Human) (instance ?B WaterVehicle) (instance ?G Boarding) (names "John" ?J) (agent ?G ?J) (destination ?G ?B)))
+# note: "on Thursday" is a time, not a case role
+John eats on Thursday.
+=> (exists (?J ?E ?T) (and (instance ?J Human) (instance ?E Eating) (names "John" ?J) (instance ?T Thursday) (agent ?E ?J) (during (WhenFn ?E) ?T)))
+John eats an apple.
+=> (exists (?J ?A ?E) (and (instance ?J Human) (instance ?A Apple) (instance ?E Eating) (names "John" ?J) (agent ?E ?J) (patient ?E ?A)))
+Mary gave John a book.
+=> (exists (?M ?J ?B ?G) (and (instance ?M Human) (instance ?J Human) (instance ?B Book) (instance ?G Giving) (names "Mary" ?M) (names "John" ?J) (agent ?G ?M) (patient ?G ?B) (destination ?G ?J)))
+Every woman reads a book.
+=> (=> (instance ?W Woman) (exists (?B ?R) (and (instance ?B Book) (instance ?R Reading) (agent ?R ?W) (patient ?R ?B))))
+The ice melts.
+=> (exists (?I ?M) (and (instance ?I Ice) (instance ?M Melting) (patient ?M ?I)))
+John kicked the ball.
+=> (exists (?J ?B ?K) (and (instance ?J Human) (instance ?B Ball) (instance ?K Kicking) (names "John" ?J) (agent ?K ?J) (objectTransferred ?K ?B)))
+I don't walk quickly.
+=> (exists (?I) (and (instance ?I Human) (not (exists (?W) (and (instance ?W Walking) (agent ?W ?I) (manner ?W Quick))))))
+# note: "big" maps to a very general attribute; no agreed translation yet
+A big dog runs quickly.
+The dog bit a man.
+=> (exists (?D ?M ?B) (and (instance ?D DomesticDog) (instance ?M Man) (instance ?B Biting) (agent ?B ?D) (objectTransferred ?B ?M)))
+# note: Walking requires a Human subject; the sheet rejects DomesticDog, but WordNet's "dog" = person sense gets through
+The dog walks.
+=> (none)
+# note: Eating requires Food; no literal reading should remain
+John eats a rock.
+=> (none)
+
+## category: Named entities
+## options: --tense ignore
+Dr. Priya Raman eats an apple.
+=> (exists (?A ?E) (and (instance PriyaRaman Human) (instance ?A Apple) (instance ?E Eating) (names "Priya Raman" PriyaRaman) (agent ?E PriyaRaman) (patient ?E ?A)))
+Acme Widget Inc. owns a car.
+=> (exists (?AWI ?C) (and (instance ?AWI Corporation) (instance ?C Automobile) (names "Acme Widget Inc" ?AWI) (possesses ?AWI ?C)))
+Jane Doe reads a book.
+=> (exists (?JD ?B ?R) (and (instance ?JD Human) (instance ?B Book) (instance ?R Reading) (names "Jane Doe" ?JD) (agent ?R ?JD) (patient ?R ?B)))
+President Zelensky walks to Kyiv.
+=> (exists (?W) (and (instance Zelensky Human) (instance ?W Walking) (names "Zelensky" Zelensky) (names "Kyiv" Kyiv) (agent ?W Zelensky) (destination ?W Kyiv) (instance Kyiv Object)))
+Mary swims in Lake Tahoe.
+=> (exists (?MARY ?S) (and (instance ?MARY Human) (instance ?S Swimming) (names "Mary" ?MARY) (agent ?S ?MARY) (eventLocated ?S LakeTahoe)))
+
+## category: Not yet supported
+## options: --tense ignore
+# note: relative clauses
+A woman who reads owns a book.
+=> (exists (?W ?R ?B) (and (instance ?W Woman) (instance ?R Reading) (instance ?B Book) (agent ?R ?W) (possesses ?W ?B)))
+# note: sentential complements
+I believe that my wheel is on my car.
+=> (exists (?I) (and (instance ?I Human) (believes ?I (orientation MyWheel MyCar On))))
+# note: subordinate clauses
+# note: no agreed translation yet
+John walks to a store because John is hungry.
+# note: adverb before the verb
+A man quickly gives a bicycle to a girl.
+=> (exists (?M ?B ?G ?G2) (and (instance ?M Man) (instance ?B Bicycle) (instance ?G Girl) (instance ?G2 Giving) (agent ?G2 ?M) (patient ?G2 ?B) (destination ?G2 ?G) (manner ?G2 Quick)))
+# note: no agreed translation yet
+Every tall woman who reads gave a young man a red book quickly.
+If a big dog bites a small child then the child cries loudly.
+
+## category: Modality and deontic relations
+## options: --tense ignore
+# note: a simple statement of ability: capability
+John can drive.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (capability Driving agent ?JOHN)))
+John cannot swim.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (not (capability Swimming agent ?JOHN))))
+# note: ability with an object: possibility
+John can drive a car.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (modalAttribute (exists (?C ?D) (and (instance ?C Automobile) (instance ?D Driving) (agent ?D ?JOHN) (patient ?D ?C))) Possibility)))
+A rock may fall.
+=> (exists (?R) (and (instance ?R Rock) (modalAttribute (exists (?F) (and (instance ?F Falling) (patient ?F ?R))) Possibility)))
+John must pay.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (holdsObligation ?JOHN (exists (?P) (and (instance ?P Payment) (agent ?P ?JOHN))))))
+John should not smoke.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (holdsObligation ?JOHN (not (exists (?S) (and (instance ?S Smoking) (agent ?S ?JOHN)))))))
+John is allowed to drive.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (holdsRight ?JOHN (exists (?D) (and (instance ?D Driving) (agent ?D ?JOHN))))))
+John is forbidden to smoke.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (holdsObligation ?JOHN (not (exists (?S) (and (instance ?S Smoking) (agent ?S ?JOHN)))))))
+Mary allows John to drive.
+=> (exists (?JOHN ?MARY) (and (instance ?JOHN Human) (instance ?MARY Human) (names "John" ?JOHN) (names "Mary" ?MARY) (confersRight ?MARY ?JOHN (exists (?D) (and (instance ?D Driving) (agent ?D ?JOHN))))))
+Mary requires John to pay.
+=> (exists (?JOHN ?MARY) (and (instance ?JOHN Human) (instance ?MARY Human) (names "John" ?JOHN) (names "Mary" ?MARY) (confersObligation ?MARY ?JOHN (exists (?P) (and (instance ?P Payment) (agent ?P ?JOHN))))))
+The government forbids John from smoking.
+=> (exists (?JOHN ?G) (and (instance ?JOHN Human) (instance ?G Government) (names "John" ?JOHN) (confersObligation ?G ?JOHN (not (exists (?S) (and (instance ?S Smoking) (agent ?S ?JOHN)))))))
+Every man can walk.
+=> (=> (instance ?M Man) (capability Walking agent ?M))
+# note: "can" here is a noun
+John kicked the can.
+
+## category: Attitudes, causation and prevention
+## options: --tense ignore
+# note: wanting or liking a kind of thing: wants, with the class
+John wants eggs.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (wants ?JOHN BirdEgg)))
+John likes eggs.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (wants ?JOHN BirdEgg)))
+John wants a car.
+=> (exists (?JOHN ?C) (and (instance ?JOHN Human) (instance ?C Automobile) (names "John" ?JOHN) (wants ?JOHN ?C)))
+# note: wanting to do something: desires, with a formula
+John wants to eat eggs with bacon.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (desires ?JOHN (exists (?EGG ?B ?E) (and (instance ?EGG BirdEgg) (instance ?B Bacon) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?EGG) (patient ?E ?B))))))
+John likes to eat eggs.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (desires ?JOHN (exists (?EGG ?E) (and (instance ?EGG BirdEgg) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?EGG))))))
+John likes eating eggs.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (desires ?JOHN (exists (?EGG ?E) (and (instance ?EGG BirdEgg) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?EGG))))))
+John is obliged to eat eggs.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (holdsObligation ?JOHN (exists (?EGG ?E) (and (instance ?EGG BirdEgg) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?EGG))))))
+John is forbidden to eat eggs.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (holdsObligation ?JOHN (not (exists (?EGG ?E) (and (instance ?EGG BirdEgg) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?EGG)))))))
+The government inhibits smoking.
+=> (exists (?G) (and (instance ?G Government) (inhibits ?G Smoking)))
+# note: prohibits takes a formula: that some smoking happens
+The government prohibits smoking.
+=> (exists (?G) (and (instance ?G Government) (prohibits ?G (exists (?S) (instance ?S Smoking)))))
+The rain hindered driving.
+=> (exists (?R) (and (instance ?R Raining) (hinders ?R Driving)))
+# note: classes on both sides: preventsSubclass
+Vaccination prevents disease.
+=> (preventsSubclass Vaccination DiseaseOrSyndrome)
+# note: an instance preventing a kind: prevents
+The vaccination prevented an infection.
+=> (exists (?V) (and (instance ?V Vaccination) (prevents ?V InfectiousDisease)))
+The fire caused the explosion.
+=> (exists (?F ?E) (and (instance ?F Fire) (instance ?E Explosion) (causes ?F ?E)))
+# note: SUMO has no causesFormula; causesProposition relates two formulas
+John is hungry because John did not eat.
+=> (causesProposition (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (not (exists (?E) (and (instance ?E Eating) (agent ?E ?JOHN)))))) (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (attribute ?JOHN Hungry))))
+# note: a condition (an attribute) causes a kind of process in whoever has it: causesProposition
+High blood pressure causes strokes.
+=> (causesProposition (attribute ?X HighBloodPressure) (exists (?S) (and (instance ?S Stroke) (experiencer ?S ?X))))
+# note: a broken pipe: its breaking is the cause; "water damage to the house": a damaging, by water, of the house. Expected: the pipe of plumbing (Pipeline), not a smoking pipe
+The broken pipe caused water damage to the house.
+=> (exists (?P ?BR ?D ?W ?H) (and (instance ?P Pipeline) (instance ?BR Breaking) (patient ?BR ?P) (instance ?D Damaging) (instance ?W WaterSolution) (instrument ?D ?W) (instance ?H House) (patient ?D ?H) (causes ?BR ?D)))
+# note: a gerund clause as the cause, its place and the temperature reached; "it" is the water
+Heating the water while in Denver to 203°F degrees caused it to boil.
+=> (exists (?W ?H ?B) (and (instance ?W PurifiedWater) (instance ?H Heating) (patient ?H ?W) (eventLocated ?H DenverColorado) (holdsDuring (EndFn (WhenFn ?H)) (measure ?W (MeasureFn 203 FahrenheitDegree))) (instance ?B Boiling) (patient ?B ?W) (causes ?H ?B)))
+
+## category: Temporal information
+## options: --tense ignore
+John kicked the ball on Tuesday.
+=> (exists (?K ?B ?T ?J) (and (instance ?K Kicking) (instance ?B Ball) (instance ?T Tuesday) (instance ?J Human) (names "John" ?J) (agent ?K ?J) (objectTransferred ?K ?B) (during (WhenFn ?K) ?T)))
+Mary graduated on May 5, 2012.
+=> (exists (?G ?M ?D) (and (instance ?G Graduation) (instance ?D (DayFn 5 (MonthFn May (YearFn 2012)))) (instance ?M Human) (names "Mary" ?M) (agent ?G ?M) (during (WhenFn ?G) ?D)))
+# note: the passive, "after", and "he" referring to Bill
+Bill was fired after he robbed the bank.
+=> (exists (?B ?F ?R ?BF) (and (instance ?F Firing) (instance ?R Robbing) (instance ?BF BankFinancialOrganization) (instance ?B Human) (names "Bill" ?B) (agent ?R ?B) (patient ?F ?B) (victim ?R ?BF) (earlier (WhenFn ?R) (WhenFn ?F))))
+# note: two readings: the weather here, and the speaker feeling cold; the deictics are variables (?HERE, ?I), as for "here" and "I" elsewhere
+It's cold today.
+=> (exists (?HERE) (and (instance ?HERE Object) (holdsDuring Now (attribute ?HERE ColdTemperature))))
+=> (exists (?I) (and (instance ?I Human) (holdsDuring Now (attribute ?I FeelingCold))))
+# note: Monterey is SUMO's Monterey; Salinas is not in SUMO, so it is a named individual. John is quantified outside the holdsDuring, as named people are elsewhere
+John was equidistant from Monterey and Salinas at 3:50pm Tuesday.
+=> (exists (?J ?D) (and (instance ?J Human) (instance ?D (MinuteFn 50 (HourFn 15 Tuesday))) (names "John" ?J) (names "Salinas" Salinas) (holdsDuring ?D (exists (?N1 ?N2 ?U) (and (distance ?J Monterey (MeasureFn ?N1 ?U)) (distance ?J Salinas (MeasureFn ?N2 ?U)) (equal ?N1 ?N2))))))
+# note: "asleep at the wheel": asleep while driving; SUMO has no NightFn, so night is EveningFn
+Mark was asleep at the wheel Saturday night.
+=> (exists (?D ?M) (and (instance ?D Saturday) (instance ?M Human) (names "Mark" ?M) (holdsDuring (EveningFn ?D) (exists (?DR) (and (instance ?DR Driving) (agent ?DR ?M) (attribute ?M Asleep))))))
+
+
+## category: Prepositions, causes, purposes, comparison and quantity
+## options: --tense ignore
+The report is on the table.
+=> (exists (?R ?T) (and (instance ?R Report) (instance ?T Table) (orientation ?R ?T On)))
+The boy is looking towards the beach.
+=> (exists (?B ?B2 ?L) (and (instance ?B Boy) (instance ?B2 ShoreArea) (instance ?L Looking) (agent ?L ?B) (destination ?L ?B2)))
+# note: not handled: a fronted "from" phrase giving the viewpoint of an implicit seeing, with an evaluative adjective as its effect. Target: (exists (?S ?P ?W ?V) (and (instance ?S Seeing) (instance ?P Human) (instance ?W Window) (instance ?V View) (agent ?S ?P) (causesProposition (agent ?S ?P) (attribute ?P Pleasure)) (patient ?S ?V) (between ?P ?W ?V)))
+From this window, the views are magnificent.
+=> (exists (?S ?P ?W ?V) (and (instance ?S Seeing) (instance ?P Human) (instance ?W Window) (instance ?V View) (agent ?S ?P) (causesProposition (agent ?S ?P) (attribute ?P Pleasure)) (patient ?S ?V) (between ?P ?W ?V)))
+# note: "through" with no destination or origin is where the running happens
+He ran through the fields.
+=> (exists (?HE ?F ?R) (and (instance ?HE Human) (instance ?F Field) (instance ?R Running) (agent ?R ?HE) (located ?R ?F)))
+# note: with a destination, "through" is the path
+He ran through the field to the house.
+=> (exists (?HE ?F ?H ?R) (and (instance ?HE Human) (instance ?F Field) (instance ?H House) (instance ?R Running) (agent ?R ?HE) (path ?R ?F) (destination ?R ?H)))
+# note: the third of the three suggested targets; the first two (a PathologicProcess or DiseaseOrSyndrome caused by the cold) need knowledge the sentence does not state
+He died because of the cold.
+=> (exists (?HE ?D) (and (instance ?HE Human) (instance ?D Death) (causesProposition (attribute ?HE FeelingCold) (experiencer ?D ?HE))))
+# note: SUMO's argument order is (hasPurposeForAgent THING AGENT FORMULA), domains Physical, AutonomousAgent, Formula; the suggested target had the formula second
+He did it to save himself.
+=> (exists (?HE ?ACT) (and (instance ?HE Human) (instance ?ACT Process) (agent ?ACT ?HE) (hasPurposeForAgent ?ACT ?HE (not (attribute ?HE Dead)))))
+# note: "tell" is LinguisticCommunication (the suggested Speaking would exclude writing); "me" is the destination
+She told me about her friend.
+=> (exists (?SHE ?I ?F ?T) (and (instance ?SHE Human) (instance ?I Human) (instance ?F Human) (instance ?T LinguisticCommunication) (friend ?F ?SHE) (agent ?T ?SHE) (destination ?T ?I) (refers ?T ?F)))
+# note: the suggested target used objectTransferred, whose domain is Transfer, which Translocation is not; both come as agents. The suggested ?D destination was unbound and is left out. Known gap: "their" is not yet resolved to the soldiers
+The soldiers came with their girlfriends.
+=> (exists (?S ?G ?C) (and (instance ?S Human) (instance ?G Woman) (instance ?C Arriving) (attribute ?S Soldier) (friend ?S ?G) (agent ?C ?S) (agent ?C ?G)))
+!> (exists (?S ?THEY ?G ?C) (and (instance ?S Human) (instance ?THEY Human) (instance ?G Woman) (instance ?C Arriving) (attribute ?S Soldier) (friend ?THEY ?G) (agent ?C ?S) (agent ?C ?G)))
+# note: the city bombed is the patient (the suggested target's "(destination ?BAG BaghdadIraq)" was malformed and left ?BAG unbound)
+They bombed Baghdad with missiles.
+=> (exists (?THEY ?M ?B) (and (instance ?THEY Human) (instance ?M Missile) (instance ?B Bombing) (agent ?B ?THEY) (patient ?B BaghdadIraq) (instrument ?B ?M)))
+# note: SUMO has TurningOnDevice, not TurningOn; "for" a person who is not served is benefits
+He turned on the heater for Linda.
+=> (exists (?HE ?H ?LINDA ?T) (and (instance ?HE Human) (instance ?H RoomHeater) (instance ?LINDA Human) (instance ?T TurningOnDevice) (names "Linda" ?LINDA) (agent ?T ?HE) (patient ?T ?H) (benefits ?T ?LINDA)))
+# note: not handled: "speaking for" an organization as its spokesperson. Target: (exists (?H) (and (instance ?H Human) (employs USStateDepartment ?H) (attribute ?H Spokesperson)))
+He appeared on the news, speaking for the State Department.
+=> (exists (?H) (and (instance ?H Human) (employs USStateDepartment ?H) (attribute ?H Spokesperson)))
+# note: SUMO has no Caution; the word maps to TraitAttribute, a manner
+The government reacted with caution.
+=> (exists (?G ?T ?R) (and (instance ?G Government) (instance ?T TraitAttribute) (instance ?R Process) (agent ?R ?G) (manner ?R ?T)))
+# note: no seeing outside Christmas and Easter; SUMO's classes are ChristmasDay and EasterSunday; times are compared with (WhenFn ?S), since during relates time intervals
+He only sees her at Christmas and Easter.
+=> (not (exists (?HE ?SHE ?S ?OCC1 ?OCC2) (and (instance ?HE Human) (instance ?SHE Human) (instance ?S Seeing) (agent ?S ?HE) (patient ?S ?SHE) (instance ?OCC1 ChristmasDay) (not (during (WhenFn ?S) ?OCC1)) (instance ?OCC2 EasterSunday) (not (during (WhenFn ?S) ?OCC2)))))
+
+## category: Gradable adjectives, comparison and quantity
+## options: --tense ignore --named-individuals
+# note: "small" for a heavenly body is its diameter; XJ6 is also stated to be an asteroid
+XJ6 is a small asteroid.
+=> (and (names "XJ6" XJ6) (instance XJ6 Asteroid) (=> (and (diameter XJ6 (MeasureFn ?D1 ?U)) (instance ?A Asteroid) (diameter ?A (MeasureFn ?D2 ?U))) (modalAttribute (greaterThan ?D2 ?D1) Likely)))
+# note: SUMO has no SpaceMission; "mission" as a process is OrganizationalProcess
+The Mars Pathfinder mission was expensive.
+=> (and (instance MarsPathfinderMission OrganizationalProcess) (names "Mars Pathfinder" MarsPathfinderMission) (=> (and (monetaryValue MarsPathfinderMission ?V1) (instance ?Y OrganizationalProcess) (monetaryValue ?Y ?V2)) (greaterThan ?V1 ?V2)))
+# note: "my coffee" is some coffee the speaker has, not a constant MyCoffee
+My coffee is neither cold nor hot.
+=> (exists (?I ?C) (and (instance ?I Human) (instance ?C Coffee) (possesses ?I ?C) (not (attribute ?C ColdTemperature)) (not (attribute ?C HotTemperature))))
+# note: SUMO has no Adult; FullyFormed is used, with SUMO's developmentalForm (attribute narrowed to its subrelation for DevelopmentalAttribute). Kim is not in the first-names list, so no sex is added (for a listed name it is: Female or Male)
+Kim is very tall.
+=> (and (instance Kim Human) (names "Kim" Kim) (=> (and (height Kim ?V1) (instance ?Y Human) (developmentalForm ?Y FullyFormed) (height ?Y ?V2)) (modalAttribute (greaterThan ?V1 ?V2) Likely)))
+Kim is taller than Lee.
+=> (exists (?N1 ?N2 ?U) (and (instance Kim Human) (names "Kim" Kim) (height Kim (MeasureFn ?N1 ?U)) (height Lee (MeasureFn ?N2 ?U)) (greaterThan ?N1 ?N2)))
+# note: the suggested target's ?A (whoever wanted fewer) is existentially quantified
+Felix bought too many onions.
+=> (exists (?B ?C ?N ?A) (and (instance Felix Human) (instance ?B Buying) (names "Felix" Felix) (agent ?B Felix) (patient ?B ?C) (instance ?C Collection) (memberCount ?C ?N) (memberType ?C Onion) (desires ?A (exists (?C2 ?N2) (and (instance ?C2 Collection) (not (possesses Felix ?C)) (possesses Felix ?C2) (memberCount ?C2 ?N2) (memberType ?C2 Onion) (greaterThan ?N ?N2))))))
+Kim is six feet tall.
+=> (and (instance Kim Human) (names "Kim" Kim) (height Kim (MeasureFn 6 FootLength)))
+
+## category: Relative times
+## options: --tense ignore
+# note: "last June": a June before now with no other June between it and now
+Adam flew to Scotland last June.
+=> (exists (?ADAM ?F ?T) (and (instance ?ADAM Human) (instance ?F Flying) (instance ?T June) (names "Adam" ?ADAM) (earlier ?T Now) (not (exists (?J) (and (instance ?J June) (earlier ?T ?J) (earlier ?J Now)))) (agent ?F ?ADAM) (destination ?F Scotland) (during (WhenFn ?F) ?T)))
+John will walk next Tuesday.
+=> (exists (?JOHN ?W ?T) (and (instance ?JOHN Human) (instance ?W Walking) (instance ?T Tuesday) (names "John" ?JOHN) (earlier Now ?T) (not (exists (?T2) (and (instance ?T2 Tuesday) (earlier Now ?T2) (earlier ?T2 ?T)))) (agent ?W ?JOHN) (during (WhenFn ?W) ?T)))
+
+## category: Relative times, with the clock
+## options: --tense clock --now 2026-11-27T13:30
+# note: with the clock, "last June" is June 2026 (it is November 2026), and the date replaces the past tense
+Adam flew to Scotland last June.
+=> (exists (?ADAM ?F ?T) (and (instance ?ADAM Human) (instance ?F Flying) (instance ?T (MonthFn June (YearFn 2026))) (names "Adam" ?ADAM) (agent ?F ?ADAM) (destination ?F Scotland) (during (WhenFn ?F) ?T)))
+# note: 27 November 2026 is a Friday
+John will walk next Tuesday.
+=> (exists (?JOHN ?W ?T) (and (instance ?JOHN Human) (instance ?W Walking) (instance ?T (DayFn 1 (MonthFn December (YearFn 2026)))) (names "John" ?JOHN) (agent ?W ?JOHN) (during (WhenFn ?W) ?T)))
+
+## category: Question answering
+## options: --tense ignore
+# note: the example from the bug report: "where" is the destination of the flight
++ Adam flew to Scotland last June.
+Where did Adam fly?
+=> (exists (?WHERE) (exists (?ADAM ?F) (and (instance ?ADAM Human) (instance ?F Flying) (names "Adam" ?ADAM) (agent ?F ?ADAM) (destination ?F ?WHERE))))
+?> Scotland
+# note: Adam is a variable with a name, so the answer is asked again for the name
++ Adam flew to Scotland last June.
+Who flew to Scotland?
+=> (exists (?WHO) (exists (?F) (and (instance ?F Flying) (agent ?F ?WHO) (destination ?F Scotland))))
+?> someone named "Adam"
++ Adam flew to Scotland last June.
+Did Adam fly to Scotland?
+=> (exists (?ADAM ?F) (and (instance ?ADAM Human) (instance ?F Flying) (names "Adam" ?ADAM) (agent ?F ?ADAM) (destination ?F Scotland)))
+?> yes
+# note: "when": the time the flight was during, and that time's class
++ Adam flew to Scotland last June.
+When did Adam fly?
+=> (exists (?WHEN) (exists (?ADAM ?F) (and (instance ?ADAM Human) (instance ?F Flying) (names "Adam" ?ADAM) (agent ?F ?ADAM) (equal ?WHEN (WhenFn ?F)))))
+?> during June
+# note: nothing says where Mary flew; the knowledge base is open-world, so the answer is unknown, not no
++ Adam flew to Scotland last June.
+Where did Mary fly?
+=> (exists (?WHERE) (exists (?MARY ?F) (and (instance ?MARY Human) (instance ?F Flying) (names "Mary" ?MARY) (agent ?F ?MARY) (destination ?F ?WHERE))))
+?> unknown
++ John owns a car.
+Does John own a car?
+=> (exists (?JOHN ?C) (and (instance ?JOHN Human) (instance ?C Automobile) (names "John" ?JOHN) (possesses ?JOHN ?C)))
+?> yes
+# note: a yes/no question that is not proved is asked the other way round
++ John does not own a car.
+Does John own a car?
+=> (exists (?JOHN ?C) (and (instance ?JOHN Human) (instance ?C Automobile) (names "John" ?JOHN) (possesses ?JOHN ?C)))
+?> no
+# note: two statements; the question is answered from the second
++ John walks to a store.
++ Mary eats an apple.
+Who eats an apple?
+=> (exists (?WHO) (exists (?A ?E) (and (instance ?A Apple) (instance ?E Eating) (agent ?E ?WHO) (patient ?E ?A))))
+?> someone named "Mary"
+# note: needs SUMO's taxonomy (Man is a subclass of Animal), so it passes only with sigma-rs and SUMO; the toy prover in tools/ answers unknown
++ John is a man.
+Is John an animal?
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (instance ?JOHN Animal)))
+?> yes
+
+# note: a stranded preposition takes the answer variable: "John fly to ?WHERE", never another preposition, and never the relation name "located" as a destination
++ John flew to Scotland.
+Where did John fly to?
+=> (exists (?WHERE) (exists (?JOHN ?F) (and (instance ?JOHN Human) (instance ?F Flying) (names "John" ?JOHN) (agent ?F ?JOHN) (destination ?F ?WHERE))))
+!> (exists (?WHERE) (exists (?JOHN ?F) (and (instance ?JOHN Human) (instance ?F Flying) (names "John" ?JOHN) (agent ?F ?JOHN) (destination ?F located) (eventLocated ?F ?WHERE))))
+?> Scotland
++ John flew from Boston to Scotland.
+Where did John fly from?
+=> (exists (?WHERE) (exists (?JOHN ?F) (and (instance ?JOHN Human) (instance ?F Flying) (names "John" ?JOHN) (agent ?F ?JOHN) (origin ?F ?WHERE))))
+?> BostonMassachusetts
+Who did Mary give a book to?
+=> (exists (?WHO) (exists (?MARY ?B ?G) (and (instance ?MARY Human) (instance ?B Book) (instance ?G Giving) (names "Mary" ?MARY) (agent ?G ?MARY) (patient ?G ?B) (destination ?G ?WHO))))
+
+# note: the answer is a Skolem constant from Vampire's proof; its type comes from the statement it was skolemized from (instance ?M Man). Needs Vampire's answer literals (status --vampire PATH, or vampire on the PATH)
++ A man walks to a store.
+Who walks to a store?
+?> an unnamed Man
++ John walked to a store on Tuesday.
+When did John walk?
+?> during Tuesday
+
+## category: Question answering, named individuals
+## options: --tense ignore --named-individuals
+# note: with --named-individuals Adam is the constant Adam, so the answer is his name
++ Adam flew to Scotland last June.
+Who flew to Scotland?
+=> (exists (?WHO) (exists (?F) (and (instance ?F Flying) (agent ?F ?WHO) (destination ?F Scotland))))
+?> Adam
++ Mary gave John a book.
+Who gave John a book?
+=> (exists (?WHO) (exists (?B ?G) (and (instance John Human) (instance ?B Book) (instance ?G Giving) (names "John" John) (agent ?G ?WHO) (patient ?G ?B) (destination ?G John))))
+?> Mary
++ Mary gave John a book.
+Who did Mary give a book to?
+=> (exists (?WHO) (exists (?B ?G) (and (instance Mary Human) (instance ?B Book) (instance ?G Giving) (names "Mary" Mary) (agent ?G Mary) (patient ?G ?B) (destination ?G ?WHO))))
+?> John
+
+## category: Question answering, with the clock
+## options: --tense clock --now 2026-11-27T13:30
+# note: with the clock, "last June" is June 2026, and that is when the flight was
++ Adam flew to Scotland last June.
+When did Adam fly?
+?> during (MonthFn June (YearFn 2026))
+
+## category: Adjectives and adverbs
+## options: --tense ignore
+# note: an adverb of manner, after the verb's clause or before the verb
+John throws the ball quickly.
+=> (exists (?JOHN ?B ?T) (and (instance ?JOHN Human) (instance ?B Ball) (instance ?T Throwing) (names "John" ?JOHN) (agent ?T ?JOHN) (patient ?T ?B) (manner ?T Quick)))
+John quickly throws the ball.
+=> (exists (?JOHN ?B ?T) (and (instance ?JOHN Human) (instance ?B Ball) (instance ?T Throwing) (names "John" ?JOHN) (agent ?T ?JOHN) (patient ?T ?B) (manner ?T Quick)))
+# note: slowly -> Slow, the attribute named after its adjective, rather than WordNet's NormativeAttribute
+John walks slowly.
+=> (exists (?JOHN ?W) (and (instance ?JOHN Human) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (manner ?W Slow)))
+# note: the adverb goes with its own clause
+John slowly walks to the store and Mary runs.
+=> (exists (?JOHN ?S ?W ?MARY ?R) (and (instance ?JOHN Human) (instance ?S Store) (instance ?W Walking) (instance ?MARY Human) (instance ?R Running) (names "John" ?JOHN) (names "Mary" ?MARY) (agent ?W ?JOHN) (destination ?W ?S) (manner ?W Slow) (agent ?R ?MARY)))
+# note: a color: attribute narrowed to color
+The car is green.
+=> (exists (?A) (and (instance ?A Automobile) (color ?A Green)))
+A green car is on a table.
+=> (exists (?C ?T) (and (instance ?C Automobile) (instance ?T Table) (color ?C Green) (orientation ?C ?T On)))
+# note: a device state; SUMO's state is DeviceOn (On is a position, as in "on the table"). "television" is the TelevisionSet (data/word-preferences.csv), not its TelevisionReceiver component
+The television is on.
+=> (exists (?T) (and (instance ?T TelevisionSet) (deviceState ?T DeviceOn)))
+The television is not on.
+=> (exists (?T) (and (instance ?T TelevisionSet) (not (deviceState ?T DeviceOn))))
+The light is off.
+=> (exists (?L) (and (instance ?L LightFixture) (deviceState ?L DeviceOff)))
+# note: no subrelation of attribute is declared for an emotional state, so attribute; a named person keeps (names "Mary" ?M), as elsewhere
+Mary is happy.
+=> (exists (?M) (and (instance ?M Human) (names "Mary" ?M) (attribute ?M Happiness)))

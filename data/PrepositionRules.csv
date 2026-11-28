@@ -1,0 +1,20 @@
+preposition,filler class,applies to processes,SUMO case role or relation,example,note
+with,AutonomousAgent,IntentionalProcess,agent,John eats with Mary.,a co-agent: both are agents of the same process
+with,Object (not an AutonomousAgent),Process,instrument,John eats with a fork.,an instrument
+with,Object,"Combining, Comparing, ...",patient,John combines flour with water.,verbs whose rows say so: a second patient
+on / in / at / during,"TimeInterval, Day, Month, Year, a date or a time",Process,(during (WhenFn ?E) ?T),John eats on Thursday.,"a time, not a case role: the process happens during that interval (instance ?T Thursday)"
+in / at,"Region, Object",Process,eventLocated,John eats at a table. John eats in the kitchen.,where the process happens
+on,Object (a surface),Process (not Motion),eventLocated,John sleeps on the sofa.,where the process happens
+on / onto / into / to,"Object, Region",Translocation,destination,John gets on the boat. John walks to the store.,where the motion ends
+on / into,Vehicle,Translocation,destination,John gets on the boat.,boarding: the vehicle is the destination
+off / out of / from,"Object, Region",Translocation,origin,John gets off the boat. John comes from Paris.,where the motion starts
+through / along / across / over / via,"Object, Region",Motion,path,John walks along the river.,the route
+by,TransportationDevice,Translocation,instrument,John travels by train.,the means of travel
+by,AutonomousAgent,Process,agent,The house was built by John.,the agent of a passive
+to,AutonomousAgent,"Communication, ChangeOfPossession",destination,John gives a book to Mary. John speaks to Mary.,the recipient or addressee
+from,AutonomousAgent,"ChangeOfPossession, Communication",origin,John buys a car from Mary.,the source
+for,AutonomousAgent,ServiceProcess,serviceRecipient,John cooks for Mary.,the person served
+for,CurrencyMeasure,FinancialTransaction,patient,John sells the car for $500.,the price; it changes hands too
+about,Entity,"Communication, PsychologicalProcess",patient,John talks about the war.,the topic; SUMO has no case role for a topic
+against,AutonomousAgent,Contest,contestParticipant,John plays chess against Mary.,an opponent
+at,Object,"Perception, Laughing, Throwing",patient / destination,John looks at the car.,"the thing looked at, laughed at, thrown at"

@@ -1,0 +1,27 @@
+(format EnglishWrittenLanguage substanceElement "%2 is &%made up of %1")
+(format EnglishWrittenLanguage containsFormula "%1 contains the formula %2")
+(format EnglishWrittenLanguage language "%2 is %n a &%Language of %1.")
+(format EnglishWrittenLanguage SubListFn "the sub-list from %1 to %2 of %3")
+(format EnglishWrittenLanguage ListSumFn "the &%sum of %1")
+(format EnglishWrittenLanguage AverageFn "the &%average of the numbers in %1")
+(format EnglishWrittenLanguage overlapsSpatially "%1 and %2 %n{doesn't} &%overlapsSpatially")
+(format EnglishWrittenLanguage ArcTangentFn "the &%arctan of %1")
+(format EnglishWrittenLanguage ArcCosineFn "the &%arccosine of %1")
+(format EnglishWrittenLanguage ArcSineFn "the &%arcsine of %1")
+(format EnglishWrittenLanguage successorClass "%2 is %n the &%successor class of %1.")
+(format EnglishWrittenLanguage pathologicSymptom "%2 is a &%symptom of %1")
+(format EnglishWrittenLanguage objectTransferred "the object transferred in %1 is %n %2")
+(format EnglishWrittenLanguage objectAttached "%1 &%attaches %2 to another object")
+(format EnglishWrittenLanguage objectDetached "%1 &%detaches %2 from another object")
+(format EnglishWrittenLanguage ImpairmentFn "impairment in %1")
+(format EnglishWrittenLanguage SenseImpairmentFn "impairment in %1")
+(format EnglishWrittenLanguage SenseInabilityFn "not %1")
+(format EnglishWrittenLanguage BodySideFn "the %1 %2")
+(format EnglishWrittenLanguage covers "%1 covers %2")
+(format EnglishWrittenLanguage relativeAngle "the relative &%angle between %1 and %2 is %3")
+(format EnglishWrittenLanguage physicalEnd "one end of %2 is %1")
+(format EnglishWrittenLanguage minValue "The &%minValue of %1
+(format EnglishWrittenLanguage maxValue "The &%maxValue of %1
+(format EnglishWrittenLanguage defaultMinValue "The &%defaultMinValue of
+(format EnglishWrittenLanguage defaultMaxValue "The &%defalutMaxValue of
+(format EnglishWrittenLanguage defaultValue "The &%defaultValue of

@@ -1,0 +1,31 @@
+; English templates added for this translator, alongside those in
+; english_format.kif. They give a second, more natural wording for
+; relations whose english_format.kif template reads awkwardly as input.
+; Both wordings are in the grammar; either may be used.
+
+; english_format.kif: "%1 is %n %3 to %2"  ("my wheel is On to a table")
+; here:               "my wheel is on a table"
+(format EnglishLanguage orientation "%1 is %n %3 %2")
+
+; english_format.kif: "%1 %n{doesn't} &%possess%p{es} %2"
+; here:               "I have a book" / "I don't have a book"
+(format EnglishLanguage possesses "%1 %n{doesn't} &%ha%p{s}%n{ve} %2")
+
+; english_format.kif: "%1 is %n &%located at %2"  ("I am located at here")
+; here:               "I am located here"
+(format EnglishLanguage located "%1 is %n located %2")
+
+; english_format.kif: "%1 %n{doesn't} &%possess%p{es} %2"
+; here:               "some man owns a car"
+(format EnglishLanguage possesses "%1 %n{doesn't} &%own%p{s} %2")
+
+; Causal and inhibitory relations in plain English. The same wording is given to the
+; relation between instances and the one between classes; the argument types decide:
+; "the fire caused the explosion" -> causes, "fire causes smoke" -> causesSubclass.
+(format EnglishLanguage causesSubclass "%1 %n{doesn't} &%cause%p{s} %2")
+(format EnglishLanguage prevents "%1 %n{doesn't} &%prevent%p{s} %2")
+(format EnglishLanguage preventsSubclass "%1 %n{doesn't} &%prevent%p{s} %2")
+(format EnglishLanguage hinders "%1 %n{doesn't} &%hinder%p{s} %2")
+(format EnglishLanguage hindersSubclass "%1 %n{doesn't} &%hinder%p{s} %2")
+(format EnglishLanguage inhibits "%1 %n{doesn't} &%inhibit%p{s} %2")
+(format EnglishLanguage prohibits "%1 %n{doesn't} &%prohibit%p{s} %2")

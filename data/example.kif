@@ -1,0 +1,4 @@
+; The example from the request: the part template plus two instance names.
+(format EnglishLanguage part "%1 is %n a &%part of %2")
+(termFormat EnglishLanguage MyWheel "my wheel")
+(termFormat EnglishLanguage MyCar "my car")

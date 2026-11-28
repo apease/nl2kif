@@ -1,0 +1,7 @@
+# Word-sense preferences: PHRASE,SUMO_SYMBOL,PRIOR (WordNet's priors are 0..1).
+# Read whenever the grammar is loaded; a preference outranks WordNet's frequencies.
+#
+# "television" is the set, not its receiver component (TelevisionReceiver is an
+# EngineeringComponent): "The television is on." -> TelevisionSet
+television,TelevisionSet,1.5
+tv,TelevisionSet,1.5

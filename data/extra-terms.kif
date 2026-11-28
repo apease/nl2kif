@@ -1,0 +1,5 @@
+; English names added for this translator. Automobile is defined in the
+; SUMO mid-level ontology, not in Merge.kif; this lets "a car" name it
+; without loading that file.
+(termFormat EnglishLanguage Automobile "car")
+(termFormat EnglishLanguage Automobile "automobile")

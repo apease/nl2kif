@@ -1,0 +1,7 @@
+; Added for this translator: SUMO has no constant for the moment of
+; speaking. With --tense now, tensed sentences are related to Now.
+(instance Now TimeInterval)
+(documentation Now EnglishLanguage "The time interval in which a sentence is uttered: the deictic now.
+Present tense relates a process or state to &%Now, past tense places it &%earlier than &%Now and
+future tense later than &%Now.")
+(termFormat EnglishLanguage Now "now")
