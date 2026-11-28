@@ -6,3 +6,4 @@ nl2kif.zip
 *.kif.tmp
 selftest.html
 nl2kif.jar
+sumo-dev.grammar

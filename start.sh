@@ -24,6 +24,8 @@
 #   --require-all     stop with an error if Ollama or sigma-rs can't be set up
 #   --setup-only      set everything up, then exit without starting the translator
 #   --rebuild         recompile NL2KIF and rebuild the grammar
+#   --development     also load SUMO's development/ .kif files, into both NL2KIF's grammar
+#                     (sumo-dev.grammar) and sigma-rs (SUMO-dev.lmdb); off by default
 #   --keep-ollama     leave an Ollama server this script started running on exit
 #   -v N, --verbosity N  how much to report (also -v, -vv, -vvv): 0 (default) the steps, with
 #                     a spinner during long ones; 1 adds timings and details of each step;
@@ -58,7 +60,9 @@ BUILD="$HERE/build"
 MODEL="${NL2KIF_MODEL:-llama3.1:8b}"
 OLLAMA_URL="${OLLAMA_HOST:-http://127.0.0.1:11434}"
 case "$OLLAMA_URL" in http://*|https://*) ;; *) OLLAMA_URL="http://$OLLAMA_URL" ;; esac
+SIGMA_DB_GIVEN="${SIGMA_DB:-}"
 SIGMA_DB="${SIGMA_DB:-$NL2KIF_HOME/sigma/SUMO.lmdb}"
+DEVELOPMENT=0
 SIGMA_BIN="${SIGMA_BIN:-}"
 NL2KIF_SIGMA_HOME="${NL2KIF_SIGMA_HOME:-$NL2KIF_HOME/sigma/home}"
 JAVA_OPTS="${JAVA_OPTS:-}"
@@ -76,6 +80,7 @@ while [ $# -gt 0 ]; do
     --yes|-y) ASSUME_YES=1 ;;
     --require-all) REQUIRE_ALL=1 ;;
     --setup-only) SETUP_ONLY=1 ;;
+    --development) DEVELOPMENT=1 ;;
     --rebuild) REBUILD=1 ;;
     --keep-ollama) KEEP_OLLAMA=1 ;;
     -v|--verbosity|--verbose)
@@ -257,15 +262,30 @@ ensure_sumo() {
 
 # ---------------------------------------------------------------- 3. grammar
 
-step "Checking the SUMO grammar"
-if [ "$REBUILD" = 1 ] || [ ! -s "$GRAMMAR" ]; then
+# NL2KIF and sigma-rs always load the same .kif files: SUMO's top level, and with
+# --development also SUMO's development/ folder (a grammar and a database of its own)
+DEV_ARG=()
+if [ "$DEVELOPMENT" = 1 ]; then
+  GRAMMAR="$HERE/sumo-dev.grammar"
+  [ -n "$SIGMA_DB_GIVEN" ] || SIGMA_DB="$NL2KIF_HOME/sigma/SUMO-dev.lmdb"
+  DEV_ARG=(--development)
+fi
+
+step "Checking the SUMO grammar$([ "$DEVELOPMENT" = 1 ] && echo " (with SUMO's development/ files)")"
+STALE=""
+if [ "$REBUILD" = 0 ] && [ -s "$GRAMMAR" ]; then
+  # rebuilt when SUMO's files changed (git pull), or --development was switched
+  STALE="$(java $JAVA_OPTS -cp "$BUILD" englishtokif.Main kb-check "$GRAMMAR" ${DEV_ARG[@]+"${DEV_ARG[@]}"} 2>/dev/null | grep '^stale' || true)"
+  [ -n "$STALE" ] && { info "the grammar is out of date:"; echo "$STALE" | head -n 5 | sed 's/^stale: /      /'; }
+fi
+if [ "$REBUILD" = 1 ] || [ ! -s "$GRAMMAR" ] || [ -n "$STALE" ]; then
   ensure_sumo || die "The grammar ($GRAMMAR) is missing and SUMO is not available to build it." \
     "Fix the SUMO problem above, or copy a sumo.grammar into $HERE."
   info "building $GRAMMAR from $SUMO_DIR (this takes a minute)..."
   : > "$LOG_DIR/grammar-build.log"
   if run_logged "building the grammar" "$LOG_DIR/grammar-build.log" \
         java $JAVA_OPTS -cp "$BUILD" englishtokif.Main build "$GRAMMAR.tmp" "$SUMO_DIR" "$HERE/data/extra-formats.kif" \
-        "$HERE/data/extra-terms.kif" "$HERE/data/tense.kif" "$HERE/data/example.kif"; then
+        "$HERE/data/extra-terms.kif" "$HERE/data/tense.kif" "$HERE/data/example.kif" ${DEV_ARG[@]+"${DEV_ARG[@]}"}; then
     mv "$GRAMMAR.tmp" "$GRAMMAR"; ok "grammar built ($(du -h "$GRAMMAR" | cut -f1))"
   else
     rm -f "$GRAMMAR.tmp"
@@ -471,37 +491,26 @@ setup_sigma() {
   fi
   ok "$("$SIGMA_BIN" --version 2>/dev/null | head -n1) ($SIGMA_BIN)"
 
-  # SUMO in sigma-rs's database, reloaded when the SUMO checkout changes
+  # sigma-rs's database gets exactly the grammar's SUMO files (nl2kif sync-sigma compares
+  # the grammar's record with the database's stamp, and loads the files when they differ)
   ensure_sumo || return 1
   sigma_private_home || return 1
-  local rev stampf="$SIGMA_DB.loaded-from"
-  rev="$(git -C "$SUMO_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
-  if [ -d "$SIGMA_DB" ] && [ -f "$stampf" ] && [ "$(cat "$stampf")" = "$SUMO_DIR@$rev" ]; then
-    ok "SUMO already loaded into $SIGMA_DB"
+  mkdir -p "$(dirname "$SIGMA_DB")"
+  : > "$LOG_DIR/sigma-load.log"
+  info "checking that sigma-rs ($SIGMA_DB) has the grammar's .kif files (loading them takes a few minutes the first time; log: $LOG_DIR/sigma-load.log)..."
+  if run_logged "loading SUMO into sigma-rs" "$LOG_DIR/sigma-load.log" \
+       java $JAVA_OPTS -cp "$BUILD" englishtokif.Main sync-sigma "$GRAMMAR" --sigma "$SIGMA_BIN" --sigma-db "$SIGMA_DB"; then
+    ok "$(grep -v '^Picked' "$LOG_DIR/sigma-load.log" | tail -n 1)"
+  elif sigma_config_broken "$LOG_DIR/sigma-load.log"; then
+    tail_log "$LOG_DIR/sigma-load.log" 5
+    sigma_config_hints
+    return 1
   else
-    mkdir -p "$(dirname "$SIGMA_DB")"
-    local files=() f
-    for f in "$SUMO_DIR"/*.kif; do case "$(basename "$f")" in tiny*) ;; *) files+=(-f "$f") ;; esac; done
-    info "loading $(( ${#files[@]} / 2 )) SUMO files into $SIGMA_DB (a few minutes the first time; log: $LOG_DIR/sigma-load.log)..."
-    : > "$LOG_DIR/sigma-load.log"
-    if run_logged "loading SUMO into sigma-rs" "$LOG_DIR/sigma-load.log" "$SIGMA_BIN" --ugly --db "$SIGMA_DB" "${files[@]}" load --flush; then
-      echo "$SUMO_DIR@$rev" > "$stampf"; ok "SUMO loaded"
-    elif sigma_config_broken "$LOG_DIR/sigma-load.log"; then
-      tail_log "$LOG_DIR/sigma-load.log" 5
-      sigma_config_hints
-      return 1
-    else
-      warn "loading all of SUMO failed; trying the core files (Merge.kif, Mid-level-ontology.kif)"
-      if run_logged "loading core SUMO into sigma-rs" "$LOG_DIR/sigma-load.log" \
-           "$SIGMA_BIN" --ugly --db "$SIGMA_DB" -f "$SUMO_DIR/Merge.kif" -f "$SUMO_DIR/Mid-level-ontology.kif" load --flush; then
-        echo "$SUMO_DIR@$rev" > "$stampf"; ok "core SUMO loaded (validation will flag terms from the other files as unknown)"
-      else
-        tail_log "$LOG_DIR/sigma-load.log" 10
-        hint "a SUMO file may not parse with this sigma-rs version: update both (git -C $SUMO_DIR pull; ~/.sigmakee/bin/sumo update)"
-        hint "then rerun start.sh; or run ./start.sh --no-sigma"
-        return 1
-      fi
-    fi
+    tail_log "$LOG_DIR/sigma-load.log" 10
+    hint "a SUMO file may not parse with this sigma-rs version: update both (git -C $SUMO_DIR pull; ~/.sigmakee/bin/sumo update)"
+    hint "sigma-rs must load the same files as the grammar, so it is not used with only some of them"
+    hint "then rerun start.sh; or run ./start.sh --no-sigma"
+    return 1
   fi
   # smoke test
   : > "$LOG_DIR/sigma-check.log"

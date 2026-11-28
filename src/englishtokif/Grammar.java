@@ -325,6 +325,13 @@ public class Grammar {
      * built, so loading does not recompile templates.
      */
 
+    /** The .kif files the grammar was built from (KbFiles), and whether SUMO's development/ files were among them. */
+    private final List<KbFiles.Entry> kbFiles = new ArrayList<>();
+    private boolean development;
+    public List<KbFiles.Entry> kbFiles() { return Collections.unmodifiableList(kbFiles); }
+    public boolean development() { return development; }
+    public void setKbFiles(List<KbFiles.Entry> files, boolean dev) { kbFiles.clear(); kbFiles.addAll(files); development = dev; }
+
     private static final String MAGIC = "SUMO-GRAMMAR";
     private static final int VERSION = 1;
 
@@ -334,6 +341,16 @@ public class Grammar {
             w.write("# English -> SUO-KIF state transition grammar: "
                     + states.size() + " states, " + templates.size() + " templates, "
                     + lexicon.size() + " term phrases, " + taxonomy.size() + " taxonomy terms\n");
+            w.write(row("KBOPTION", "development", String.valueOf(development)));
+            // file names relative to their set (SUMO's checkout, or the grammar's folder for data/*.kif),
+            // so that a grammar copied to another machine still names the same files
+            Path sumoDir = null;
+            for (KbFiles.Entry e : kbFiles) if (e.role().equals("sumo")) { sumoDir = e.path().getParent(); break; }
+            if (sumoDir != null) w.write(row("KBOPTION", "sumodir", sumoDir.toString()));
+            Path here = file.toAbsolutePath().getParent();
+            for (KbFiles.Entry e : kbFiles)
+                w.write(row("KBFILE", e.role(), e.role().equals("project") && here != null && e.path().startsWith(here)
+                                                  ? here.relativize(e.path()).toString() : e.shortName(), e.checksum()));
             for (Template t : templates)
                 w.write(row("TEMPLATE", t.language, t.relation, t.source));
             for (State s : states) w.write(row("STATE", String.valueOf(s.id)));
@@ -380,6 +397,7 @@ public class Grammar {
             if (first == null || !first.startsWith(MAGIC))
                 throw new IOException(file + " is not a grammar file (missing " + MAGIC + " header)");
             Grammar g = new Grammar();               // creates state 0 = root
+            List<String[]> kbRows = new ArrayList<>();
             String line;
             int n = 1;
             while ((line = r.readLine()) != null) {
@@ -389,6 +407,11 @@ public class Grammar {
                 try {
                     switch (f[0]) {
                         case "TEMPLATE" -> g.templates.add(new Template(f[1], f[2], f[3]));
+                        case "KBOPTION" -> {
+                            if (f[1].equals("development")) g.development = Boolean.parseBoolean(f[2]);
+                            if (f[1].equals("sumodir")) g.recordedSumoDir = f[2];
+                        }
+                        case "KBFILE" -> kbRows.add(f);
                         case "STATE" -> {
                             int id = Integer.parseInt(f[1]);
                             while (g.states.size() <= id) g.newState();
@@ -417,7 +440,40 @@ public class Grammar {
                 }
             }
             g.computeReach();
+            g.resolveKbFiles(file, kbRows);
             return g;
+        }
+    }
+
+    private String recordedSumoDir;
+
+    /**
+     * Where the recorded files are on this machine: SUMO's files in the
+     * checkout the grammar was built from if it is here, else $SUMO_DIR,
+     * ~/.nl2kif/sumo, or a sumo folder beside the grammar's; data/*.kif next to
+     * the grammar. (Whether they still have the recorded contents is
+     * KbFiles.staleness's business.) An absolute path, from an older grammar,
+     * is kept as it is.
+     */
+    private void resolveKbFiles(Path file, List<String[]> rows) {
+        Path base = file.toAbsolutePath().getParent();
+        List<Path> candidates = new ArrayList<>();
+        if (recordedSumoDir != null) candidates.add(Path.of(recordedSumoDir));
+        String env = System.getenv("SUMO_DIR");
+        if (env != null && !env.isBlank()) candidates.add(Path.of(env));
+        String home = System.getProperty("user.home");
+        String nl2kifHome = System.getenv("NL2KIF_HOME");
+        candidates.add(nl2kifHome != null && !nl2kifHome.isBlank() ? Path.of(nl2kifHome, "sumo") : Path.of(home, ".nl2kif", "sumo"));
+        if (base != null && base.getParent() != null) candidates.add(base.getParent().resolve("sumo"));
+        Path sumoDir = null;
+        for (Path c : candidates) if (Files.isRegularFile(c.resolve("Merge.kif"))) { sumoDir = c.toAbsolutePath().normalize(); break; }
+        if (sumoDir == null && recordedSumoDir != null) sumoDir = Path.of(recordedSumoDir);
+        for (String[] f : rows) {
+            Path p = Path.of(f[2]);
+            if (!p.isAbsolute())
+                p = f[1].equals("project") ? (base == null ? p : base.resolve(p))
+                  : (sumoDir == null ? p : sumoDir.resolve(p));
+            kbFiles.add(new KbFiles.Entry(f[1], p.normalize(), f[3]));
         }
     }
 

@@ -35,6 +35,8 @@ public class Main {
         if (args.length < 2) { usage(); System.exit(1); }
         switch (args[0]) {
             case "build" -> build(args);
+            case "sync-sigma" -> SigmaSync.syncCommand(args);
+            case "kb-check" -> SigmaSync.checkCommand(args);
             case "translate" -> translate(args);
             case "selftest" -> selftest(loadGrammar(Path.of(args[1])));
             case "status" -> TestStatus.main(args);
@@ -193,17 +195,27 @@ public class Main {
         // directory inside any directory argument. --no-wordnet: skip WordNet.
         List<String> rest = new ArrayList<>();
         Path wordnet = null;
-        boolean noWordnet = false;
+        boolean noWordnet = false, development = false;
         for (int i = 2; i < args.length; i++) {
             if (args[i].equals("--wordnet")) wordnet = Path.of(args[++i]);
             else if (args[i].equals("--no-wordnet")) noWordnet = true;
+            else if (args[i].equals("--development")) development = true;
             else {
                 rest.add(args[i]);
                 Path wn = Path.of(args[i]).resolve("WordNetMappings");
                 if (wordnet == null && java.nio.file.Files.isDirectory(wn)) wordnet = wn;
             }
         }
-        List<Path> files = kifFiles(rest.toArray(new String[0]), 0);
+        // the knowledge base's files: a SUMO directory's (with --development, also its development/
+        // folder), and any .kif files named; recorded in the grammar so that sigma-rs can be kept in step
+        List<KbFiles.Entry> entries = new ArrayList<>();
+        for (String a : rest) {
+            Path p = Path.of(a);
+            if (java.nio.file.Files.isDirectory(p)) entries.addAll(KbFiles.sumo(p, development));
+            else entries.add(KbFiles.entry("project", p));
+        }
+        List<Path> files = new ArrayList<>();
+        for (KbFiles.Entry e : entries) files.add(e.path());
         try (Progress.Task t = Progress.start("reading " + files.size() + " .kif files")) {
             int k = 0;
             for (Path f : files) {
@@ -227,6 +239,7 @@ public class Main {
         WordNet.Stats wn = null;
         if (wordnet != null && !noWordnet)
             try (Progress.Task t = Progress.start("loading WordNet mappings from " + wordnet)) { wn = WordNet.load(wordnet, g); }
+        g.setKbFiles(entries, development);
         try (Progress.Task t = Progress.start("writing " + args[1])) { g.save(Path.of(args[1])); }
         System.out.printf("Read %d files: %d format, %d termFormat, %d instance, %d subclass, %d subAttribute,"
                           + " %d subrelation, %d domain/domainSubclass, %d range/rangeSubclass statements%n",
@@ -322,12 +335,9 @@ public class Main {
                 System.exit(2);
             }
             // the constant Now of --tense now is declared in data/tense.kif, which SUMO lacks
-            sigmaArgs.addAll(SigmaRs.projectFiles(Path.of(args[1])));
-            Path tenseKif = Path.of("data", "tense.kif");
-            if (tense == Parser.TenseMode.NOW && java.nio.file.Files.exists(tenseKif)) {
-                sigmaArgs.add("-f");
-                sigmaArgs.add(tenseKif.toString());
-            }
+            // the same .kif files as the grammar: SUMO's in the database, the project's with -f
+            SigmaSync.ensureOrExit(sigmaExe, sigmaArgs, g);
+            sigmaArgs.addAll(SigmaRs.projectFiles(g, Path.of(args[1])));
             sigma = new SigmaRs(sigmaExe, sigmaArgs, backend, proverTimeout);
             System.err.println("checking with sigma-rs: " + sigma.describe()
                 + (validate ? "; validate up to " + candidates + " readings" : "")
@@ -377,6 +387,8 @@ public class Main {
                           + llmAttempts + " attempts"));
             if (kifOutFile != null) {
                 List<String> settings = new ArrayList<>(List.of("--tense " + tense.name().toLowerCase()));
+                settings.add("knowledge base: " + g.kbFiles().size() + " .kif files"
+                             + (g.development() ? ", with SUMO's development/" : ", SUMO without development/"));
                 if (named) settings.add("--named-individuals");
                 if (validate) settings.add("--validate");
                 if (simplifier != null) settings.add("--llm " + simplifier.llm().describe());
@@ -399,7 +411,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-28.6 (everyone, someone, nobody; no undefined WordNet terms)";
+    static final String VERSION = "2026-11-28.7 (nl2kif and sigma-rs load the same .kif files; --development)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;

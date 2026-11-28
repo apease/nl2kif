@@ -6,6 +6,8 @@
 #   -o FILE     where to write the SUO-KIF (default: the page's title, e.g. Mars.kif)
 #   --json FILE read a saved MediaWiki API answer instead of fetching the page (offline use)
 #   --keep-going  don't stop at the reference sections (References, Other websites, ...)
+#   --development use SUMO's development/ .kif files too (sumo-dev.grammar, and sigma-rs's
+#                 SUMO-dev.lmdb when sigma-rs is used), as start.sh --development does
 #   -h, --help  this help
 # Everything after "--" goes to "nl2kif translate", for example
 #   ./wiki2kif.sh https://simple.wikipedia.org/wiki/Mars -- --llm ollama:llama3.1:8b
@@ -23,6 +25,7 @@
 
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GRAMMAR_GIVEN="${GRAMMAR:-}"
 GRAMMAR="${GRAMMAR:-$HERE/sumo.grammar}"
 NL2KIF_HOME="${NL2KIF_HOME:-$HOME/.nl2kif}"
 LOG_DIR="$NL2KIF_HOME/logs"
@@ -31,13 +34,14 @@ UA="nl2kif-wiki2kif/1.0 (https://github.com/apease/nl2kif)"
 die() { echo "error: $1" >&2; shift; for h in "$@"; do echo "  -> $h" >&2; done; exit 1; }
 usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 
-OUT="" JSON="" URL="" KEEP_GOING=0
+OUT="" JSON="" URL="" KEEP_GOING=0 DEVELOPMENT=0
 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) [ $# -ge 2 ] || die "-o needs a file name"; OUT="$2"; shift 2 ;;
     --json) [ $# -ge 2 ] || die "--json needs a file"; JSON="$2"; shift 2 ;;
     --keep-going) KEEP_GOING=1; shift ;;
+    --development) DEVELOPMENT=1; shift ;;
     -h|--help) usage; exit 0 ;;
     --) shift; EXTRA=("$@"); break ;;
     -*) die "unknown option $1" "see ./wiki2kif.sh --help" ;;
@@ -46,8 +50,14 @@ while [ $# -gt 0 ]; do
 done
 
 command -v python3 >/dev/null 2>&1 || die "python3 is needed to read the page" "install Python 3"
+if [ "$DEVELOPMENT" = 1 ]; then GRAMMAR="${GRAMMAR_GIVEN:-$HERE/sumo-dev.grammar}"; fi
+# sigma-rs, if used, must have the grammar's files: its database for this set of files
+if printf '%s\n' ${EXTRA[@]+"${EXTRA[@]}"} | grep -qx -- '--sigma\|--validate' && ! printf '%s\n' ${EXTRA[@]+"${EXTRA[@]}"} | grep -qx -- '--sigma-db'; then
+  EXTRA+=(--sigma-db "$NL2KIF_HOME/sigma/SUMO$([ "$DEVELOPMENT" = 1 ] && echo -dev).lmdb")
+fi
 command -v java >/dev/null 2>&1 || die "java is needed to run nl2kif" "run ./start.sh --setup-only, which installs or explains what is missing"
-[ -f "$GRAMMAR" ] || die "the grammar $GRAMMAR has not been built" "run ./start.sh --setup-only (or set GRAMMAR=/path/to/sumo.grammar)"
+[ -f "$GRAMMAR" ] || die "the grammar $GRAMMAR has not been built" \
+  "run ./build.sh$([ "$DEVELOPMENT" = 1 ] && echo " --development") (or set GRAMMAR=/path/to/sumo.grammar)"
 # compile when the sources changed since the last build (by checksum: unzip keeps old file times),
 # with the same stamp as start.sh
 SOURCES_SUM="$(cat "$HERE"/src/englishtokif/*.java | cksum | cut -d' ' -f1)"

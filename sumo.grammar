@@ -1,5 +1,84 @@
 SUMO-GRAMMAR	1
-# English -> SUO-KIF state transition grammar: 11428 states, 1821 templates, 162285 term phrases, 58115 taxonomy terms
+# English -> SUO-KIF state transition grammar: 11428 states, 1821 templates, 162286 term phrases, 58116 taxonomy terms
+KBOPTION	development	false
+KBOPTION	sumodir	/home/apease/.nl2kif/sumo
+KBFILE	sumo	Anatomy.kif	f4746ca7
+KBFILE	sumo	Animals.kif	9f8de8cc
+KBFILE	sumo	ArabicCulture.kif	8ccfcd7e
+KBFILE	sumo	Astronomy.kif	211dabd6
+KBFILE	sumo	Biography.kif	d7cbe67f
+KBFILE	sumo	CCTrep.kif	cb0e4bcf
+KBFILE	sumo	Cars.kif	62896b62
+KBFILE	sumo	Catalog.kif	9aca8875
+KBFILE	sumo	Cellular&TelephoneArchitecture.kif	c0f0168a
+KBFILE	sumo	ClimateStatecraft.kif	d8388755
+KBFILE	sumo	Communications.kif	7662fca5
+KBFILE	sumo	ComputerInput.kif	9d44c253
+KBFILE	sumo	ComputingBrands.kif	b4dbb1e7
+KBFILE	sumo	CountriesAndRegions.kif	3f488bba
+KBFILE	sumo	DARPA_ARC.kif	fc74a45
+KBFILE	sumo	DateTime.kif	a2f8907
+KBFILE	sumo	Dining.kif	608d37a8
+KBFILE	sumo	Economy.kif	bde0f69
+KBFILE	sumo	Elements&Molecules.kif	4ff79c48
+KBFILE	sumo	FOAFmap.kif	8aadc6dd
+KBFILE	sumo	Facebook.kif	c9e1aea2
+KBFILE	sumo	FinancialOntology.kif	f46c3500
+KBFILE	sumo	Food.kif	94325f62
+KBFILE	sumo	GentleM.kif	e4106f44
+KBFILE	sumo	GeochronologicTimes.kif	f18d5d67
+KBFILE	sumo	Geography.kif	728b96cc
+KBFILE	sumo	Government.kif	655e0e5c
+KBFILE	sumo	GymEquipment.kif	214aa5e4
+KBFILE	sumo	Hotel.kif	de023dff
+KBFILE	sumo	HouseholdAppliances.kif	17aad8c1
+KBFILE	sumo	Justice.kif	b892eabe
+KBFILE	sumo	Languages.kif	55e3d4fa
+KBFILE	sumo	Law.kif	7bb1f743
+KBFILE	sumo	Media.kif	51e01fc2
+KBFILE	sumo	Medicine.kif	77c58910
+KBFILE	sumo	Merge.kif	b06433dc
+KBFILE	sumo	Mid-level-ontology.kif	94fe5ce1
+KBFILE	sumo	Military.kif	329af0f8
+KBFILE	sumo	MilitaryDevices.kif	7e0f3b2b
+KBFILE	sumo	MilitaryPersons.kif	fdfc8355
+KBFILE	sumo	MilitaryProcesses.kif	838c5fc7
+KBFILE	sumo	ModSim.kif	ced4fe18
+KBFILE	sumo	Muscles.kif	8375a221
+KBFILE	sumo	Music.kif	6a88a6ff
+KBFILE	sumo	NameTermFormat.kif	d0a09325
+KBFILE	sumo	NavalModeling.kif	b88c265f
+KBFILE	sumo	Objects.kif	fb69ff91
+KBFILE	sumo	People.kif	4047f527
+KBFILE	sumo	QoSontology.kif	6d4f106d
+KBFILE	sumo	Sports.kif	276659c6
+KBFILE	sumo	TransnationalIssues.kif	3501fc7b
+KBFILE	sumo	TransportDetail.kif	ebc64761
+KBFILE	sumo	Transportation.kif	3e8867db
+KBFILE	sumo	Trees.kif	75904cf2
+KBFILE	sumo	UXExperimentalTerms.kif	f46f982b
+KBFILE	sumo	VirusProteinAndCellPart.kif	9a61299a
+KBFILE	sumo	WMD.kif	f96fdcd
+KBFILE	sumo	Weather.kif	2798e750
+KBFILE	sumo	WeatherStatecraft.kif	95f4b880
+KBFILE	sumo	WordnetFormulas.kif	45181317
+KBFILE	sumo	WorldAirports.kif	6b69b87
+KBFILE	sumo	WorldPorts.kif	9eaa6706
+KBFILE	sumo	arteries.kif	5183edf4
+KBFILE	sumo	capabilities.kif	2d09e48d
+KBFILE	sumo	domainEnglishFormat.kif	303acd9d
+KBFILE	sumo	emotion.kif	c6886a91
+KBFILE	sumo	engineering.kif	66ea66d2
+KBFILE	sumo	english_format.kif	224f9d1f
+KBFILE	sumo	mondial.kif	45c0e331
+KBFILE	sumo	naics.kif	c6d6a6bb
+KBFILE	sumo	nlg_supplement_formats.kif	3fa1f8a8
+KBFILE	sumo	pictureList-ImageNet.kif	1c1dac7e
+KBFILE	sumo	pictureList.kif	8ce7b513
+KBFILE	project	data/extra-formats.kif	5f81e637
+KBFILE	project	data/extra-terms.kif	c109161c
+KBFILE	project	data/tense.kif	92a7082d
+KBFILE	project	data/example.kif	4b2bc275
 TEMPLATE	EnglishWrittenLanguage	muscleOrigin	the &%origin of %1 is %2
 TEMPLATE	EnglishWrittenLanguage	muscleInsertion	the &%insertion point of %1 is %2
 TEMPLATE	EnglishWrittenLanguage	constellation	%2 %n{doesn't} appear%p{s} as a %3 shape located at %1
@@ -28833,6 +28912,7 @@ TERM	Offering	upgrade	0.1361
 TERM	ComputerProgram	upgrade	0.2041
 TERM	LandArea	upgrade	0.4082
 TERM	SoftwareUpgrading	software upgrade	1
+TERM	SoftwarePatching	software patching	1
 TERM	softwareVersion	software version	1
 TERM	VersionAttribute	version atribute	1
 TERM	PreviousVersion	previous version	1
@@ -318725,6 +318805,7 @@ SUBCLASS	LaptopScreenPart	Device
 SUBCLASS	LaptopKeyboardPart	Device
 SUBCLASS	MountingADevice	ComputerProcess
 SUBCLASS	SoftwareUpgrading	SoftwareInstallation
+SUBCLASS	SoftwarePatching	SoftwareUpgrading
 SUBCLASS	LoggingIn	UserDirectAction
 SUBCLASS	UserPasswordLogin	LoggingIn
 SUBCLASS	LoginFailure	UserDirectAction

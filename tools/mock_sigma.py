@@ -39,10 +39,21 @@ def facts():
     try: return json.load(open(store))
     except Exception: return {}
 
+def kif_lines(text):
+    """The toy reads one formula per line: complete ones, not format/termFormat/documentation."""
+    out = []
+    for l in text.splitlines():
+        l = l.strip()
+        if not l.startswith("(") or l.startswith(("(format ", "(termFormat ", "(documentation ")): continue
+        if l.replace('"(', '').replace(')"', '').count("(") != l.count(")"): continue
+        if re.sub(r'"[^"]*"', '""', l).count("(") != re.sub(r'"[^"]*"', '""', l).count(")"): continue
+        out.append(l)
+    return out
+
 def statements():
     out = []
     for text in facts().values():
-        out += [l.strip() for l in text.splitlines() if l.strip().startswith("(")]
+        out += kif_lines(text)
     return out
 
 def parse(s):
@@ -89,9 +100,11 @@ if cmd == "load":
     fs = facts()
     for f in opts.get("-f", []):
         text = open(f).read()
-        if text.count("(") != text.count(")"):
+        if "--flush" not in opts and text.count("(") != text.count(")"):
             sys.stderr.write(f"error[parse] {f}: unbalanced parentheses; nothing committed\n"); sys.exit(1)
-        fs[os.path.abspath(f)] = text
+        # a knowledge-base load (--flush: SUMO itself) is recorded but not searched: the toy
+        # prover reasons only over statements loaded without --flush (chat statements)
+        fs[os.path.abspath(f)] = "" if "--flush" in opts else text
     json.dump(fs, open(store, "w"))
     print(f"Loaded {len(opts.get('-f', []))} file(s) into {db}")
     sys.exit(0)
@@ -117,7 +130,7 @@ if cmd == "ask" and "-k" in opts or cmd == "ask" and "--keep" in opts:
     out = (opts.get("-k") or opts.get("--keep"))[0]
     extra = []
     for f in opts.get("-f", []):
-        try: extra += [l.strip() for l in open(f).read().splitlines() if l.strip().startswith("(")]
+        try: extra += kif_lines(open(f).read())
         except OSError: pass
     with open(out, "w") as w:
         w.write("% TPTP written by the sigma-rs stand-in (tools/mock_sigma.py)\n")
@@ -141,7 +154,7 @@ if cmd == "ask":
     def skolem(t): return ("sk" + t[1:]) if isinstance(t, str) and t.startswith("?") else ([skolem(x) for x in t] if isinstance(t, list) else t)
     extra = []
     for f in opts.get("-f", []):
-        try: extra += [l.strip() for l in open(f).read().splitlines() if l.strip().startswith("(")]
+        try: extra += kif_lines(open(f).read())
         except OSError: pass
     def positive(t, out):            # atoms not under a negation
         if isinstance(t, list) and t:

@@ -540,9 +540,10 @@ public final class Chat {
         String backend = null;
         try { if (prover != null) backend = SigmaRs.backendName(prover); }
         catch (IllegalArgumentException e) { System.err.println("error: " + e.getMessage()); System.exit(2); }
-        sigmaArgs.addAll(SigmaRs.projectFiles(grammarFile));
-        Path tenseKif = Path.of("data", "tense.kif");
-        if (tense == Parser.TenseMode.NOW && Files.exists(tenseKif)) { sigmaArgs.add("-f"); sigmaArgs.add(tenseKif.toString()); }
+        Grammar g = Main.loadGrammar(grammarFile);
+        // the same .kif files as the grammar: SUMO's in the database, the project's with -f
+        SigmaSync.ensureOrExit(sigmaExe, sigmaArgs, g);
+        sigmaArgs.addAll(SigmaRs.projectFiles(g, grammarFile));
         SigmaRs sigma = new SigmaRs(sigmaExe, sigmaArgs, backend, timeout);
         String version = sigma.version();
         if (version == null) {
@@ -550,7 +551,6 @@ public final class Chat {
                 + "  -> install it (./start.sh does), or give its path with --sigma PATH");
             System.exit(1);
         }
-        Grammar g = Main.loadGrammar(grammarFile);
         ProcessTypes pt = Main.loadProcessTypes(sheetArg, grammarFile);
         Parser p = new Parser(g).allowUnknownTerms(true).maxResults(Math.max(candidates, 5)).tenseMode(tense)
                                 .processTypes(pt).namedIndividuals(true);

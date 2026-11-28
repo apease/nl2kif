@@ -88,6 +88,27 @@ When something fails:
 3. **Build:** `./build.sh` compiles the new code. If the build fails, nothing is committed or pushed, and `start.sh` keeps working from the last good build until it is fixed.
 4. **Commit and push:** exactly the zip's files are staged, so your own untracked files (such as `.kif` output) are not committed. The commit message names the version, and the branch is pushed.
 
+## The knowledge base: the same .kif files for NL2KIF and sigma-rs
+
+NL2KIF's grammar and sigma-rs always load the same `.kif` files:
+- **SUMO:** the files at the top level of the checkout, except the `tiny*.kif` test subsets.
+- **SUMO's `development/` folder,** with `--development` (off by default).
+- **This project's files:** `data/extra-formats.kif`, `extra-terms.kif`, `tense.kif` and `example.kif`.
+
+How they are kept the same:
+- **The grammar records its files.** It lists the files it was built from, with their checksums (`KBFILE` rows in the grammar file).
+- **sigma-rs's database gets a stamp.** A file next to the database, `SUMO.lmdb.loaded-from`, lists the SUMO files loaded into it.
+- **Every start compares the two.** When translate, chat or status starts with sigma-rs, the lists are compared. If they differ (the grammar was rebuilt, SUMO changed, or `--development` was switched), sigma-rs's database is loaded again from the grammar's files first. The project's files are given to sigma-rs with `-f` on every call. If the database cannot be made to match, the command stops rather than run with a different knowledge base.
+- **A stale grammar is rebuilt.** `build.sh` and `start.sh` rebuild the grammar when its files changed on disk (a `git pull` in SUMO, say). The command `java -cp build englishtokif.Main kb-check GRAMMAR [--development]` reports what changed, and `... sync-sigma GRAMMAR --sigma BIN --sigma-db DB` brings sigma-rs in step by hand.
+
+```
+./start.sh --development          # SUMO's development/ files too: sumo-dev.grammar and SUMO-dev.lmdb
+./build.sh --development          # build (or bring up to date) sumo-dev.grammar
+./wiki2kif.sh --development URL   # translate a page with it
+```
+
+Each set of files has its own grammar (`sumo.grammar`, `sumo-dev.grammar`) and its own sigma-rs database (`~/.nl2kif/sigma/SUMO.lmdb`, `SUMO-dev.lmdb`), so switching between them doesn't reload anything. SUMO's `development/` files are works in progress: they define more terms (63 of the terms WordNet maps to are defined only there), but may contain errors. The `.kif` files that `wiki2kif.sh` writes say which set was used.
+
 ## Building: build.sh
 
 ```

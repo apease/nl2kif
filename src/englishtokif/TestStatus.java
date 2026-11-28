@@ -490,7 +490,8 @@ public final class TestStatus {
             String backend = null;
             try { if (prover != null) backend = SigmaRs.backendName(prover); }
             catch (IllegalArgumentException e) { System.err.println("error: " + e.getMessage()); System.exit(2); }
-            sigmaArgs.addAll(SigmaRs.projectFiles(grammarFile));
+            SigmaSync.ensureOrExit(sigmaExe, sigmaArgs, g);      // the same .kif files as the grammar
+            sigmaArgs.addAll(SigmaRs.projectFiles(g, grammarFile));
             ts.sigma = new SigmaRs(sigmaExe, sigmaArgs, backend, proverTimeout);
             String v = ts.sigma.version();
             if (v == null) { System.err.println("error: '" + sigmaExe + " --version' did not run; question answers need sigma-rs"); System.exit(1); }
