@@ -531,3 +531,38 @@ The light is off.
 # note: no subrelation of attribute is declared for an emotional state, so attribute; a named person keeps (names "Mary" ?M), as elsewhere
 Mary is happy.
 => (exists (?M) (and (instance ?M Human) (names "Mary" ?M) (attribute ?M Happiness)))
+
+## category: Definitions and purposes
+## options: --tense ignore
+# note: no term is invented from a common noun phrase ("tool used" is not ToolUsed), so the sentence has no reading and the LLM simplifier can split it
+A saw is a tool used to cut things.
+=> (none)
+!> (exists (?S ?U ?T) (and (instance ?S Saw) (instance ?U ToolUsed) (instance ?T Artifact) (exists (?A) (and (instance ?A SexAttribute) (attribute ?T ?A))) (orientation ?S ?T ?U)))
+Every honey bee has six legs.
+=> (none)
+# note: from the Simple Wikipedia page "Saw": no term ManyKindsOf
+There are many kinds of saw.
+=> (none)
+!> (exists (?THERE) (and (instance ?THERE Object) (orientation ?THERE Saw ManyKindsOf)))
+Honey is stored in wax cells.
+=> (none)
+Saws are found in many homes.
+=> (none)
+# note: a definition of a kind; "tool" is HandTool (data/word-preferences.csv). SUMO itself has (subclass Saw CuttingDevice) and (subclass HandTool UnpoweredDevice)
+A saw is a tool.
+=> (subclass Saw HandTool)
+A dog is an animal.
+=> (subclass DomesticDog Animal)
+# note: a role is an attribute, not a class, so no subclass
+A man is a doctor.
+=> (exists (?M) (and (instance ?M Man) (attribute ?M MedicalDoctor)))
+# note: the thing is the instrument of the process that is its purpose; hasPurpose's first argument is Physical, so for a kind the statement is about each instance. A vague object ("things") is dropped
+A saw is used to cut things.
+=> (=> (instance ?S Saw) (hasPurpose ?S (exists (?C) (and (instance ?C Cutting) (instrument ?C ?S)))))
+Saws are used for cutting wood.
+=> (=> (instance ?S Saw) (hasPurpose ?S (exists (?W ?C) (and (instance ?W Wood) (instance ?C Cutting) (patient ?C ?W) (instrument ?C ?S)))))
+The saw is used to cut wood.
+=> (exists (?S) (and (instance ?S Saw) (hasPurpose ?S (exists (?W ?C) (and (instance ?W Wood) (instance ?C Cutting) (patient ?C ?W) (instrument ?C ?S))))))
+# note: only for Objects: a process has no instrument
+Running is used to stay healthy.
+=> (none)

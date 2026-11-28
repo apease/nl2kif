@@ -315,13 +315,60 @@ public class Parser {
             }
         }
         if (innerDepth > 0) return out;
-        // the most specific subrelation of attribute: (color ?C Green), (deviceState ?T DeviceOn)
+        // the most specific subrelation of attribute: (color ?C Green), (deviceState ?T DeviceOn);
+        // and no reading with a term that is not SUMO's, the lexicon's, or a name it explains
         Map<String, Result> narrowed = new LinkedHashMap<>();
+        dropped = new java.util.TreeSet<>();
         for (Result r : out) {
+            List<String> bad = unknownSymbols(r.kif);
+            if (!bad.isEmpty()) { dropped.addAll(bad); continue; }
             Result n = new Result(specificAttributes(r.kif), r.score, r.unknownTerms);
             narrowed.merge(n.kif, n, (a, b) -> a.score >= b.score ? a : b);
         }
         return new ArrayList<>(narrowed.values());
+    }
+
+    private java.util.Set<String> dropped = new java.util.TreeSet<>();
+    private java.util.Set<String> lexiconSymbols;
+
+    /** Terms of the readings the last parse dropped because they are not SUMO's (empty if none). */
+    public List<String> droppedTerms() { return new ArrayList<>(dropped); }
+
+    /**
+     * Is the symbol one of this project's own lexicon terms that SUMO lacks
+     * (data/example.kif's MyCar, ...)? sigma-rs is not given those files, so
+     * its "unknown symbol" for them is no objection. A SUMO term it does not
+     * know is one.
+     */
+    public boolean isLexiconTerm(String sym) {
+        if (lexiconSymbols == null) unknownSymbols("");
+        return lexiconSymbols.contains(sym) && !tax.isKnown(sym);
+    }
+
+    private static final Pattern SYMBOL = Pattern.compile("(?<![?\\w$-])([A-Za-z][\\w-]*)");
+    private static final Set<String> LOGICAL = Set.of("and", "or", "not", "exists", "forall", "=>", "<=>", "equal");
+
+    /**
+     * The symbols of a formula that are neither SUMO terms nor terms of the
+     * grammar's lexicon (data/*.kif) nor constants for names, which the
+     * formula itself introduces with (names "Roaring Creek" RoaringCreek).
+     * A noun phrase never makes a term, so a reading with any such symbol,
+     * whichever construction built it, is not a translation.
+     */
+    List<String> unknownSymbols(String kif) {
+        if (lexiconSymbols == null) {
+            lexiconSymbols = new HashSet<>();
+            for (List<String> syms : grammar.lexicon().values()) lexiconSymbols.addAll(syms);
+        }
+        List<String> out = new ArrayList<>();
+        Matcher m = SYMBOL.matcher(kif.replaceAll("\"[^\"]*\"", "\"\""));
+        while (m.find()) {
+            String t = m.group(1);
+            if (LOGICAL.contains(t) || tax.isKnown(t) || lexiconSymbols.contains(t) || out.contains(t)) continue;
+            if (kif.contains("\" " + t + ")")) continue;                 // (names "..." T): a proper noun
+            out.add(t);
+        }
+        return out;
     }
 
     private List<Result> parse0(String sentence) {
@@ -462,6 +509,103 @@ public class Parser {
             if (best == null || tax.isSubclass(d2, bestDomain)) { best = rel; bestDomain = d2; }
         }
         return best;
+    }
+
+    // ------------------------------------------------------------------ definitions: "a saw is a tool", "used to"
+
+    /**
+     * "A saw is a tool.": an indefinite subject and an indefinite class noun,
+     * a definition of a kind: (subclass Saw HandTool). Both nouns must name
+     * classes of things (not roles such as "doctor", which are attributes).
+     */
+    private Result genericCopula(String[] rt) {
+        String text = String.join(" ", rt).replaceAll("\\s*[.!]$", "");
+        Matcher m = Pattern.compile("(?i)^(?:a|an)\\s+(.+?)\\s+is\\s+(?:a|an)\\s+([a-z][a-z -]*)$").matcher(text);
+        if (!m.matches()) return null;
+        String sub = classOfNoun(m.group(1).toLowerCase()), sup = classOfNoun(m.group(2).toLowerCase());
+        if (sub == null || sup == null || sub.equals(sup)) return null;
+        if (!tax.isKnown(sub) || !tax.isKnown(sup) || !tax.isClass(sub) || !tax.isClass(sup)) return null;
+        if (tax.isSubclass(sub, "Attribute") || tax.isSubclass(sup, "Attribute")) return null;
+        if (tax.isSubclass(sup, sub)) return null;                       // "an animal is a dog": not a definition
+        if (roleNoun(m.group(2).toLowerCase()) || roleNoun(m.group(1).toLowerCase())) return null;   // "a man is a doctor"
+        return new Result("(subclass " + sub + " " + sup + ")", 20, List.of());
+    }
+
+    /** Does the noun name a role, an attribute of a person ("doctor": Human with the attribute Doctor)? */
+    private boolean roleNoun(String noun) {
+        List<String> forms = new ArrayList<>(List.of(noun));
+        forms.addAll(singulars(noun));
+        for (String f : forms)
+            for (String t : grammar.lookupTerm(f))
+                if (!tax.isClass(t) && tax.isKnown(t) && tax.isInstance(t, "Attribute")) return true;
+        return false;
+    }
+
+    /** Objects that say nothing about what a thing is used on: "used to cut things". */
+    private static final Set<String> VAGUE_OBJECTS = Set.of("things", "thing", "stuff", "something", "anything",
+        "objects", "items", "materials", "material");
+
+    /**
+     * "A saw is used to cut things." / "Saws are used for cutting wood.": the
+     * thing is the instrument of the process, and that is its purpose:
+     * (=> (instance ?S Saw) (hasPurpose ?S (exists (?C) (and (instance ?C Cutting) (instrument ?C ?S))))).
+     * A definite or named subject gives (hasPurpose X ...) for that one. Only for
+     * Objects (hasPurpose's first argument is Physical; a process has no instrument).
+     * A vague object ("things") is dropped.
+     */
+    private Result usedFor(String[] rt) {
+        String text = String.join(" ", rt).replaceAll("\\s*[.!]$", "");
+        Matcher m = Pattern.compile("(?i)^(.+?)\\s+(?:is|are|was|were)\\s+(?:mainly\\s+|mostly\\s+|often\\s+|usually\\s+)?used\\s+(to|for)\\s+(.+)$")
+                           .matcher(text);
+        if (!m.matches()) return null;
+        String subject = m.group(1), vp = m.group(3);
+        List<String> w = new ArrayList<>(Arrays.asList(vp.split("\\s+")));
+        String verb = w.remove(0).toLowerCase();
+        if (m.group(2).equalsIgnoreCase("for") && !verb.endsWith("ing")) return null;       // "used for wood"
+        List<String> lemmas = verbLemmas(verb);
+        if (lemmas.isEmpty()) return null;
+        while (!w.isEmpty() && VAGUE_OBJECTS.contains(w.get(w.size() - 1).toLowerCase())
+               && (w.size() == 1 || DETERMINERS.contains(w.get(w.size() - 2).toLowerCase()) || w.size() == 1))
+            w.remove(w.size() - 1);
+        if (w.size() == 1 && VAGUE_OBJECTS.contains(w.get(0).toLowerCase())) w.clear();
+        if (!w.isEmpty() && DETERMINERS.contains(w.get(w.size() - 1).toLowerCase())) w.remove(w.size() - 1);
+        // the subject: a kind ("a saw", "saws") or a particular thing ("the saw", "Excalibur")
+        String lowSubj = subject.toLowerCase();
+        boolean generic = lowSubj.matches("^(a|an)\\s+.*") || !lowSubj.matches("^(the|this|that|my|your|his|her|its|our|their)\\s+.*")
+                          && Character.isLowerCase(subject.charAt(0)) || lowSubj.matches("^[a-z]+s$");
+        String noun = lowSubj.replaceFirst("^(a|an)\\s+", "");
+        String cls = null;
+        Open x = null;
+        if (generic) {
+            cls = classOfNoun(noun);
+            if (cls == null) for (String sg : singulars(noun)) if ((cls = classOfNoun(sg)) != null) break;
+        }
+        if (cls == null) {
+            if (generic && !lowSubj.matches("^(a|an)\\s+.*") && Character.isLowerCase(subject.charAt(0)) && classOfNoun(noun) == null) return null;
+            x = nounPhrase(subject);
+            if (x == null) return null;
+            cls = classOfTerm(x);
+            generic = false;
+        }
+        if (cls == null || !tax.isKnown(cls) || !(cls.equals("Object") || tax.isSubclass(cls, "Object"))) return null;
+        String thing = generic ? "?" + Character.toUpperCase(cls.charAt(0)) : x.patient;
+        if (thing.equals("?X")) thing = "?OBJ";
+        // the process, done by someone with the thing
+        String clause = "?SOMEONE " + lemmas.get(0) + (w.isEmpty() ? "" : " " + String.join(" ", w));
+        Result r = plainBest(clause);
+        if (r == null) return null;
+        Open o = open(r.kif);
+        String e = varOf(o, this::isProcessClass);
+        if (e == null) return null;
+        o.vars.remove("?SOMEONE");
+        o.conj.removeIf(c -> c.matches("^\\(\\w+ \\S+ \\?SOMEONE\\)$") || c.startsWith("(instance ?SOMEONE "));
+        if (o.vars.contains(thing)) { renameApart(o, new HashSet<>(Set.of(thing))); e = varOf(o, this::isProcessClass); }
+        o.conj.add("(instrument " + e + " " + thing + ")");
+        String purpose = o.closed();
+        if (generic)
+            return new Result("(=> (instance " + thing + " " + cls + ") (hasPurpose " + thing + " " + purpose + "))", 20, List.of());
+        x.conj.add("(hasPurpose " + x.patient + " " + purpose + ")");
+        return new Result(x.closed(), 20, List.of());
     }
 
     /** "on", "off", "open", "closed" as device states. */
@@ -1621,7 +1765,9 @@ public class Parser {
         }
         // comparisons and measurements: "Kim is taller than Lee", "XJ6 is a small asteroid", "Kim is six feet tall",
         // "My coffee is neither cold nor hot"; and "too many", "only ... at", "because of", purposes
-        Result special = deviceState(rt);
+        Result special = usedFor(rt);
+        if (special == null) special = genericCopula(rt);
+        if (special == null) special = deviceState(rt);
         if (special == null) special = gradable(rt);
         if (special == null) special = neitherNor(rt);
         if (special == null) special = tooMany(rt);
@@ -3879,9 +4025,30 @@ public class Parser {
         return new Ref("?@" + d[0], d[1], Quant.DEF, false, -1, List.of());
     }
 
+    /**
+     * May the words [i, k) name a new term? Only a proper noun: every word
+     * capitalized ("Roaring Creek", "XJ6"), none a function word. A common noun
+     * phrase is never made into a term ("tool used" is not ToolUsed, "six legs"
+     * not SixLeg): a sentence the grammar cannot read gets no reading instead,
+     * which the LLM simplifier can then rewrite. The first word of a sentence is
+     * capitalized anyway, so there it counts only if the lexicon doesn't know it.
+     */
     private boolean inventable(int i, int k) {
-        for (int p = i; p < k; p++) if (FUNCTION_WORDS.contains(low[p])) return false;
+        for (int p = i; p < k; p++) {
+            if (FUNCTION_WORDS.contains(low[p])) return false;
+            char c = toks[p].charAt(0);
+            if (!Character.isUpperCase(c) && !Character.isDigit(c)) return false;
+            if (p == 0 && Character.isUpperCase(c) && knownWord(low[p])) return false;
+        }
         return true;
+    }
+
+    /** Does the lexicon know the word as an ordinary word (a SUMO term's phrase or a WordNet sense)? */
+    private boolean knownWord(String w) {
+        if (!grammar.lookupTerm(w).isEmpty()) return true;
+        for (char pos : new char[]{'n', 'v', 'a', 'r'}) if (!grammar.wordNetSenses(pos, w).isEmpty()) return true;
+        for (String sg : singulars(w)) if (!grammar.lookupTerm(sg).isEmpty()) return true;
+        return !verbLemmas(w).isEmpty();
     }
 
     private String join(int i, int k) { return String.join(" ", java.util.Arrays.copyOfRange(low, i, k)); }

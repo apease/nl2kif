@@ -14,6 +14,8 @@ CANNED = {
   # a question: the first answer turns it into a statement (rejected), the second keeps it a question
   "Where exactly was it that Adam flew off to?":
      ["Adam flew to a place.", "Where did Adam fly?"],
+  "A saw is a tool used to cut things.":
+     ["A saw is a tool. A saw is used to cut things."],
   "Unparseable gibberish florbs the wug.":
      ["The wug florbs gibberish.", "Gibberish florbs.", "Florbs."],
 }

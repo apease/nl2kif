@@ -73,6 +73,21 @@ When something fails:
 
 `--check-consistency` adds the prover check. `--rebuild` recompiles and rebuilds the grammar. `./start.sh --help` lists every option and environment variable.
 
+## Updating from a downloaded zip: update.sh
+
+```
+./update.sh                 # the newest ~/Downloads/nl2kif*.zip -> ~/workspace/nl2kif, build, commit, push
+./update.sh -n              # show what would change
+./update.sh --no-push       # commit, but don't push
+./update.sh -C DIR ZIP      # another clone, another zip
+./update.sh --test          # also run the regression tests before committing
+```
+
+1. **Up to date first:** `git pull --ff-only` brings the clone up to date with GitHub.
+2. **Copy:** the zip's files are copied over the clone. The clone's `.git`, `build/`, generated files, and files the zip doesn't have are kept. If you have uncommitted changes to a file the zip would replace, it stops (`--force` overwrites them).
+3. **Build:** `./build.sh` compiles the new code. If the build fails, nothing is committed or pushed, and `start.sh` keeps working from the last good build until it is fixed.
+4. **Commit and push:** exactly the zip's files are staged, so your own untracked files (such as `.kif` output) are not committed. The commit message names the version, and the branch is pushed.
+
 ## Building: build.sh
 
 ```
@@ -304,6 +319,14 @@ A question typed to `translate` is read as chat mode reads it, never simplified 
   - It applies only when X is an Object, since a process has no instrument.
   - `hasPurpose`'s first argument is Physical, an instance. So for a kind ("a saw", "saws") the statement is about each instance; for "the saw" or a name it is about that one.
   - A vague object ("things", "stuff") is dropped.
+- **No reading with a term SUMO lacks:** whatever construction built a reading, it is dropped if any of its symbols is not one of these:
+  - a SUMO term;
+  - one of this project's lexicon terms (`data/*.kif`, such as `MyCar`);
+  - a constant for a name that the reading explains with `(names "..." X)`.
+
+  The terms rejected this way are reported with the sentence: in the `.kif` file, and to the LLM.
+- **sigma-rs's verdict counts too.** With `--validate`, a reading sigma-rs rejects is not used: one with errors, or with a symbol it reports as unknown (other than names and the project's lexicon terms). The next reading it accepts is used, or the sentence gets no translation, with sigma-rs's reasons. With `--llm`, a rewrite whose reading sigma-rs rejects counts as a failure, so the LLM is asked again with sigma-rs's reasons.
+- **Versions:** `java -cp build englishtokif.Main --version` prints this version of NL2KIF. `build.sh`, `wiki2kif.sh` and the header of every `.kif` file show it too, so an old build is easy to spot.
 - **No invented terms from common nouns:** a new term is made only from a proper noun, every word capitalized ("Roaring Creek", "XJ6"). The sentence's first word counts only if the lexicon doesn't know it, so "Honey" in "Honey bees ..." doesn't. A sentence whose common nouns the grammar can't read now has no reading, instead of one with a term like `ToolUsed` or `SixLeg`. The LLM simplifier (`--llm`) then rewrites it. Its prompt shows how to split "X is a Y used to Z".
 
 ### Translating a Wikipedia page: wiki2kif.sh

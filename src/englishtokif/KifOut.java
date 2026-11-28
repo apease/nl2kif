@@ -27,7 +27,7 @@ final class KifOut implements AutoCloseable {
         Path parent = file.toAbsolutePath().getParent();
         if (parent != null) Files.createDirectories(parent);
         out = new PrintWriter(Files.newBufferedWriter(file, StandardCharsets.UTF_8));
-        out.println("; SUO-KIF translations made by nl2kif, " + LocalDateTime.now().withNano(0));
+        out.println("; SUO-KIF translations made by nl2kif " + Main.VERSION + ", " + LocalDateTime.now().withNano(0));
         if (source != null && !source.isBlank()) out.println("; source: " + oneLine(source));
         if (settings != null && !settings.isBlank()) out.println("; settings: " + oneLine(settings));
         out.println("; Each sentence is given as a comment, followed by its translation, or by comments");

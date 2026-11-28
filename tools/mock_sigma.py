@@ -75,9 +75,9 @@ if cmd == "validate":
         errors.append("error[parse]: unbalanced parentheses")
     if "IntentionalPsychologicalProcess" in f and "Rock" in f:
         errors.append("error[E005] domain-mismatch: argument 2 of patient: Rock is not an instance of the expected class (toy rule)")
-    for sym in sorted(set(re.findall(r"\b(Now|[A-Z][a-z]+[A-Z]\w*)\b", f))):
+    for sym in sorted(set(re.findall(r"\b(Now|[A-Z][a-z]+[A-Z]\w*|[A-Z]\w*)\b", f))):
         if sym == "Now" and "data/tense.kif" in opts.get("-f", []): continue
-        if sym in ("Now", "NarendraModi", "ManQuickly"):
+        if sym in ("Now", "NarendraModi", "ManQuickly") or sym in os.environ.get("MOCK_SIGMA_UNKNOWN", "").split(","):
             warnings.append(f"warning[E008] unknown-symbol: '{sym}' is not declared in the KB")
     for d in errors + warnings: sys.stderr.write(d + "\n   --> <formula>\n\n")
     print(f"Validated formula: {f}: {len(errors)} error{'s' if len(errors) != 1 else ''}, "

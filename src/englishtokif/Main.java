@@ -28,6 +28,10 @@ public class Main {
 
     public static void main(String[] args) throws IOException {
         args = Progress.parseArgs(args);
+        if (args.length >= 1 && (args[0].equals("--version") || args[0].equals("version"))) {
+            System.out.println("nl2kif " + VERSION);
+            return;
+        }
         if (args.length < 2) { usage(); System.exit(1); }
         switch (args[0]) {
             case "build" -> build(args);
@@ -298,7 +302,13 @@ public class Main {
                 case "--transcript" -> transcriptFile = Path.of(args[++i]);
                 case "--no-transcript" -> transcriptFile = null;
                 case "--no-ask" -> ask = false;
-                default -> sentences.add(args[i]);
+                default -> {
+                    if (args[i].startsWith("--") && args[i].length() > 2) {   // a mistyped or unknown option is not a sentence
+                        System.err.println("translate: unknown option " + args[i] + " (see the usage: java englishtokif.Main)");
+                        System.exit(2);
+                    }
+                    sentences.add(args[i]);
+                }
             }
         }
         ProcessTypes pt = loadProcessTypes(processTypesArg, Path.of(args[1]));
@@ -338,6 +348,10 @@ public class Main {
             simplifier = new Simplifier(llm, p, Simplifier.loadPrompt(llmPrompt, Path.of(args[1])))
                 .mode(simplify).maxAttempts(llmAttempts);
             System.err.println("simplifying with " + llm.describe() + " (" + simplify.name().toLowerCase() + ")");
+            if (validate && sigma != null) {      // a rewrite that sigma-rs rejects is not good enough: ask again
+                Parser vp = p;
+                simplifier.validator(r -> sigmaProblems(vp, sigma.validate(r.kif), r.kif));
+            }
         }
         if (transcriptFile != null) {
             // the options needed to replay these translations as tests
@@ -382,6 +396,9 @@ public class Main {
         System.err.println("log written to " + logFile);
         if (transcript != null && transcript.summary() != null) System.err.println(transcript.summary());
     }
+
+    /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
+    static final String VERSION = "2026-11-28.5 (no terms from noun phrases; sigma-rs rejections go back to the LLM)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;
@@ -487,9 +504,9 @@ public class Main {
             log.println("   LLM error: " + o.error());
             System.err.println("LLM error: " + o.error());
         }
-        if (o.simplified()) System.out.println("  simplified: " + o.chosen().text().replace("\n", " "));
         if (kifOut != null && o.simplified()) kifOut.simplified(sentence, o.chosen().text().replace("\n", " "));
         if (kifOut != null && o.error() != null) kifOut.note(sentence, "LLM error: " + o.error());
+        if (o.simplified()) System.out.println("  simplified: " + o.chosen().text().replace("\n", " "));
         else if (o.attempts().stream().anyMatch(a -> a != o.chosen()) || o.error() != null) {
             System.out.println("  (kept as given: no rewrite read better)");
             log.println("   kept as given: no rewrite read better");
@@ -541,9 +558,12 @@ public class Main {
             log.println("   result: no reading");
             if (kifOut != null) {
                 List<String> unknown = currentParser == null ? List.of() : currentParser.unknownWords();
-                kifOut.untranslated(sentence, unknown.isEmpty()
+                List<String> lacking = currentParser == null ? List.of() : currentParser.droppedTerms();
+                kifOut.untranslated(sentence, (unknown.isEmpty()
                     ? "every word is in the lexicon, but no template, copula, event clause or connective pattern covers the sentence"
-                    : "not in the lexicon: " + String.join(", ", unknown), rejections);
+                    : "not in the lexicon: " + String.join(", ", unknown))
+                    + (lacking.isEmpty() ? "" : "; readings that made terms SUMO lacks (" + String.join(", ", lacking) + ") were rejected"),
+                    rejections);
             }
             if (transcript != null) {
                 Transcript.Judgement j = transcript.record(sentence, currentInput, List.of());
@@ -574,6 +594,26 @@ public class Main {
                 int was = rs.indexOf(order.get(0)) + 1;
                 log.println("   sigma-rs chose reading " + was + " over the parser's first choice");
             }
+        }
+        if (validate && sigma != null && !checked.isEmpty()) {
+            // a reading sigma-rs rejects (errors, or terms it does not know) is not a translation
+            List<Parser.Result> passing = new ArrayList<>();
+            List<String> why = new ArrayList<>();
+            for (Parser.Result r : order) {
+                SigmaRs.Validation v = checked.get(r);
+                List<String> pr = v == null ? List.of() : sigmaProblems(currentParser, v, r.kif);
+                if (v != null && !v.ran()) { passing = new ArrayList<>(order); why.clear(); break; }   // sigma-rs not working
+                if (pr.isEmpty() && v != null) passing.add(r);
+                else if (v != null && why.isEmpty()) why.addAll(pr);
+            }
+            if (passing.isEmpty()) {
+                System.out.println("  => rejected by sigma-rs: " + String.join("; ", why));
+                log.println("   result: no reading sigma-rs accepts: " + String.join("; ", why));
+                if (kifOut != null) kifOut.untranslated(sentence, "every reading was rejected by sigma-rs: " + String.join("; ", why), rejections);
+                if (transcript != null) transcript.record(sentence, currentInput, List.of());
+                return;
+            }
+            order = passing;
         }
         List<Parser.Result> displayed = order.subList(0, Math.min(shown, order.size()));
         for (int i = 0; i < displayed.size(); i++) {
@@ -736,6 +776,29 @@ public class Main {
             case UNKNOWN -> System.out.println("  answer: unknown -- the prover found no proof from " + from);
             case ERROR -> System.out.println("  (not answered: " + a.detail() + ")");
         }
+    }
+
+    /**
+     * Why sigma-rs rejects a reading: its errors, and the symbols it does not
+     * know other than names the reading explains and the grammar's own lexicon
+     * terms. Empty: accepted (or not checked).
+     */
+    static List<String> sigmaProblems(Parser p, SigmaRs.Validation v, String kif) {
+        List<String> out = new ArrayList<>();
+        if (v == null || !v.ran()) return out;
+        if (v.errors() > 0) {
+            List<String> ms = new ArrayList<>();
+            for (String m : v.messages()) if (m.toLowerCase().contains("error")) ms.add(m.strip().split("\\R")[0]);
+            out.add("sigma-rs found " + v.errors() + (v.errors() == 1 ? " error" : " errors")
+                    + (ms.isEmpty() ? "" : ": " + String.join("; ", ms.subList(0, Math.min(2, ms.size())))));
+        }
+        List<String> unknown = new ArrayList<>();
+        for (String sym : v.unknownSymbols())
+            if (!kif.contains("\" " + sym + ")") && (p == null || !p.isLexiconTerm(sym))) unknown.add(sym);
+        if (!unknown.isEmpty())
+            out.add("sigma-rs's knowledge base has no term " + String.join(", ", unknown)
+                    + ". Say that part with other, more common words, or leave it out.");
+        return out;
     }
 
     /** Sort key: errors (field 0) or warnings (field 1); a reading that wasn't validated sorts after validated ones. */

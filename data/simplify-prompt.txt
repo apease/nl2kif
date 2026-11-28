@@ -21,6 +21,7 @@ The restricted English allows:
 The restricted English does NOT allow, so rewrite them:
 - he, she, it, they, him, her, them, this, that, who, which, whose: repeat the noun phrase with "the" ("a man ... the man"), or the name.
 - Relative clauses ("the man who lives here"): make them separate clauses joined by "and".
+- Definitions with a participle or relative clause ("X is a Y used to Z", "X is a Y that Zs"): split them into "An X is a Y." and "An X is used to Z." (or "An X Zs.").
 - Passive voice: make it active; if there is no agent, use "someone" sparingly or "a person".
 - Adverbs before the verb ("quickly ran"): move them to the end of the clause, or drop them.
 - because, although, while, since, so that, in order to: use "and", or "If ... then ..." when it is a real condition.
@@ -45,6 +46,9 @@ Output: Narendra Modi approved the bill.
 
 Input: Because she was hungry, Mary ate an apple.
 Output: Mary was hungry and Mary ate an apple.
+
+Input: A saw is a tool used to cut things.
+Output: A saw is a tool. A saw is used to cut things.
 
 Input: Where exactly was it that Adam flew off to last summer?
 Output: Where did Adam fly?

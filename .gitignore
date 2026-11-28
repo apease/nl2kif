@@ -4,3 +4,5 @@ status.html
 translation.log
 nl2kif.zip
 *.kif.tmp
+selftest.html
+nl2kif.jar

@@ -39,6 +39,14 @@ public final class Simplifier {
     }
 
     public Simplifier mode(Mode m) { mode = m; return this; }
+
+    /**
+     * A check of a reading beyond the parser's: its problems, such as
+     * sigma-rs's errors or terms it doesn't know (empty: it passes). A sentence
+     * whose best reading fails it counts as not read, so the LLM is asked again.
+     */
+    private java.util.function.Function<Parser.Result, List<String>> validator;
+    public Simplifier validator(java.util.function.Function<Parser.Result, List<String>> v) { validator = v; return this; }
     public Simplifier maxAttempts(int n) { maxAttempts = Math.max(1, n); return this; }
     public LlmClient llm() { return llm; }
 
@@ -134,7 +142,10 @@ public final class Simplifier {
             List<Parser.Result> rs = parser.parse(s);
             parsed.add(new Parsed(s, rs, parser.rejections()));
             if (rs.isEmpty()) {
-                problems.add("\"" + s + "\": no reading. Use only the constructions listed.");
+                List<String> lacking = parser.droppedTerms();
+                problems.add("\"" + s + "\": no reading. Use only the constructions listed."
+                             + (lacking.isEmpty() ? "" : " The phrases read as " + String.join(", ", lacking)
+                                + " are not terms SUMO has: use simpler, more common words for them, or leave them out."));
                 continue;
             }
             List<String> invented = invented(rs.get(0));
@@ -142,6 +153,8 @@ public final class Simplifier {
                 problems.add("\"" + s + "\": " + (invented.size() == 1 ? "a word is" : "words are")
                              + " not in the vocabulary (read as new terms " + String.join(", ", invented)
                              + "). Use more common words, move adverbs to the end, or drop them.");
+            else if (validator != null)
+                for (String pr : validator.apply(rs.get(0))) problems.add("\"" + s + "\": " + pr);
         }
         return new Attempt(text, parsed, problems);
     }

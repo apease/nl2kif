@@ -174,6 +174,7 @@ OUT="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"        # nl2kif runs i
 LOG="$LOG_DIR/wiki2kif-$(printf '%s' "${OUT##*/}" | sed 's/\.kif$//').log"
 SOURCE="${URL:-$JSON} (\"$PAGE_TITLE\")"
 
+echo "$(java -cp "$HERE/build" englishtokif.Main --version 2>/dev/null | grep '^nl2kif' || echo 'nl2kif (version unknown: an old build?)')" >&2
 echo "translating $(wc -l < "$WORK/input.tsv" | tr -d ' ') sentences of \"$PAGE_TITLE\" into $OUT ..." >&2
 cd "$HERE"
 java -cp "$HERE/build" englishtokif.Main translate "$GRAMMAR" --no-transcript --kif-out "$OUT" \

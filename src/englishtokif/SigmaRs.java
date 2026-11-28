@@ -27,6 +27,17 @@ public final class SigmaRs {
     /** Outcome of {@code sumo validate}: counts, sigma-rs's messages, and whether the tool ran at all. */
     public record Validation(int errors, int warnings, List<String> messages, String failure) {
         public boolean ran() { return failure == null; }
+
+        /** The symbols sigma-rs reports as not declared in the knowledge base ("unknown-symbol: 'X'"). */
+        public List<String> unknownSymbols() {
+            List<String> out = new ArrayList<>();
+            Pattern p = Pattern.compile("unknown[- ]symbol[^']*'([^']+)'|'([^']+)' is not declared", Pattern.CASE_INSENSITIVE);
+            for (String m : messages) {
+                Matcher x = p.matcher(m);
+                while (x.find()) { String sym = x.group(1) != null ? x.group(1) : x.group(2); if (!out.contains(sym)) out.add(sym); }
+            }
+            return out;
+        }
         public String summary() {
             if (!ran()) return "not validated";
             return plural(errors, "error") + ", " + plural(warnings, "warning");
