@@ -460,6 +460,39 @@ nl2kif> John is a woman.
 
 The statements stay in the sigma-rs database between sessions, until retracted. Chat mode needs sigma-rs with SUMO loaded; `./start.sh --chat` sets that up. `tools/mock_sigma.py` (a toy stand-in for `sumo` with a tiny prover) lets you try the conversation without it: `chat sumo.grammar --sigma tools/mock_sigma.py --sigma-db /tmp/mockdb`.
 
+### Co-reference in chat mode: discourse representation structures
+
+Chat mode keeps a discourse in the manner of Discourse Representation Theory (DRT). Each asserted statement is a DRS: a box of discourse referents and the conditions on them. Pronouns in later sentences (he, him, she, her, it, they, them; his, her, its, their) refer back to those referents.
+
+```
+nl2kif> John went to the store.
+  #1 asserted: (exists (?JOHN ?S ?W) (and (instance ?JOHN Human) (instance ?S Store) (instance ?W Translocation) (names "John" ?JOHN) (agent ?W ?JOHN) (destination ?W ?S)))
+     DRS: + x1 = John  (Human, male, singular, subject)
+     DRS: + x2 = the store  (Store, a thing, singular)
+nl2kif> He bought bread.
+  "He" refers to x1 (John), from the DRS of sentence 1 "John went to the store.":
+      [ x1, x2 |
+        (instance ?JOHN Human)
+        ...
+      ]
+  (read as: John bought bread.)
+  #2 asserted: (exists (?JOHN ?B ?B2) (and (instance ?JOHN Human) (instance ?B BreadOrBiscuit) (instance ?B2 Buying) (names "John" ?JOHN) (agent ?B2 ?JOHN) (patient ?B2 ?B)))
+     DRS: x1 (John) mentioned again
+     DRS: + x3 = the bread  (BreadOrBiscuit, a thing, singular)
+```
+
+- **Referents:** a statement's accessible entities. These are the ones at the top of its box: not events, and not ones inside a negation, a conditional, "every" or "or", which DRT makes inaccessible. Each gets a label (x1, x2, ...), its most specific class, its name, its gender and its number. A message is printed as each one is added; one referred to again is "mentioned again", not added twice.
+- **Resolving a pronoun:**
+  - **Agreement.** Gender comes from a first name's sex, from Man/Woman/Boy/Girl, or from a `Male`/`Female` attribute. "he" and "she" prefer people of that sex; an animal of unknown sex is a last resort, and "it" is never a person. Number counts too: "they" needs a plural.
+  - **SUMO's types and relation constraints.** Each candidate is put in the pronoun's place ("It barked." becomes "The dog barked.") and the sentence is parsed again. The grammar's types, the ProcessTypes rows and the relations' argument types then decide: Barking needs a canine, Eating needs food. The reading must keep the candidate's class ("John ate the dog" must not read the dog as a hot dog). A possessive is checked against the argument types of the relations its variable fills.
+  - **Tense, recency and salience.** A referent of a recent sentence, one in the same tense, and a subject rank higher.
+  - **Distinct referents:** two different pronouns in one clause refer to different things ("She fed it."), unless one is reflexive.
+- **Printed:** the DRS each resolution used, and the candidates that were possible but less likely.
+- **Translation:** the rewritten sentence carries the referent's identifying conditions, `(instance ?JOHN Human) (names "John" ?JOHN)`. A possessive's variable is replaced with them. Questions are resolved too: "Where did he go?" becomes "Where did John go?".
+- **Commands:** `/drs` shows the discourse; `/forget` clears it along with the statements. The discourse belongs to one chat session.
+- **Names:** named people in chat are now variables with `names`, as in translate mode. `chat --named-individuals` makes them constants, so that separate statements about "John" are about one individual for the prover.
+- **Tests:** discourse tests in `tests/nl2kif-tests.txt` put the earlier sentences on `& ` lines before the sentence whose pronouns are resolved.
+
 ### The transcript, and asking whether translations are right
 
 Every run of `translate` appends each sentence and its translations to a permanent transcript, `~/.nl2kif/transcript.txt` (created with its folder on first use). It is never overwritten.

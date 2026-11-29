@@ -129,7 +129,8 @@ final class StatusPage {
              .append("\" data-text=\"").append(esc(search)).append("\"><summary>")
              .append("<span class=\"tag ").append(o.status().css).append("\">").append(esc(o.status().label)).append("</span>")
              .append("<span class=\"sent\">")
-             .append(t.facts().isEmpty() ? "" : "<span class=\"muted\">" + esc(String.join(" ", t.facts())) + " </span>")
+             .append(t.facts().isEmpty() && t.discourse().isEmpty() ? "" : "<span class=\"muted\">"
+                     + esc(String.join(" ", t.discourse().isEmpty() ? t.facts() : t.discourse())) + " </span>")
              .append(esc(t.sentence()))
              .append("<small>").append(esc(t.category())).append(t.note() != null ? " &middot; " + esc(t.note()) : "").append("</small></span>")
              .append("<span class=\"time\"><span class=\"tbar\"><span style=\"width:")
@@ -137,7 +138,15 @@ final class StatusPage {
              .append("</span></summary><div class=\"body\">");
             if (!o.reason().isBlank())
                 h.append("<p class=\"reason ").append(o.status().css).append("\">").append(esc(o.reason())).append("</p>");
-            if (!t.facts().isEmpty()) {
+            if (!t.discourse().isEmpty()) {
+                h.append("<h4>Discourse so far</h4><ol class=\"facts\">");
+                for (int k = 0; k < t.discourse().size(); k++) {
+                    h.append("<li>").append(esc(t.discourse().get(k)));
+                    if (k < o.facts().size()) h.append("<pre>").append(esc(o.facts().get(k)[1])).append("</pre>");
+                    h.append("</li>");
+                }
+                h.append("</ol>");
+            } else if (!t.facts().isEmpty()) {
                 h.append("<h4>Statements</h4><ol class=\"facts\">");
                 for (int k = 0; k < t.facts().size(); k++) {
                     h.append("<li>").append(esc(t.facts().get(k)));

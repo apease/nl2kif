@@ -583,3 +583,40 @@ No one walks.
 # note: as an object, everyone scopes inside the subject
 John sees everyone.
 => (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (forall (?H) (=> (instance ?H Human) (exists (?S) (and (instance ?S Seeing) (agent ?S ?JOHN) (patient ?S ?H)))))))
+
+## category: Discourse and co-reference (chat mode)
+## options: --tense ignore
+# note: the request's example. "he" agrees with John (male, a first name's sex) and fits Buying's agent. Store, not RetailStore (an organization in SUMO); patient, not objectTransferred (whose domain is Transfer, which Buying is not)
+& John went to the store.
+He bought bread.
+=> (exists (?J ?B ?C) (and (instance ?J Human) (names "John" ?J) (instance ?B Buying) (agent ?B ?J) (patient ?B ?C) (instance ?C BreadOrBiscuit)))
+# note: "it" is not a person; SUMO's types decide: Barking needs a canine, so the dog
+& Mary saw a dog.
+It barked.
+=> (exists (?D ?B) (and (instance ?D DomesticDog) (instance ?B Barking) (agent ?B ?D)))
+# note: "she" agrees with Mary, not the dog (an animal of unknown sex is a last resort); two pronouns of one clause are different things
+& Mary saw a dog.
+She fed it.
+=> (exists (?MARY ?D ?F) (and (instance ?MARY Human) (instance ?D DomesticDog) (instance ?F Feeding) (names "Mary" ?MARY) (agent ?F ?MARY) (patient ?F ?D)))
+# note: "it" must be food for Eating: the bread, not the dog mentioned more recently
+& John bought bread.
+& Mary saw a dog.
+He ate it.
+=> (exists (?JOHN ?B ?A) (and (instance ?JOHN Human) (instance ?B BreadOrBiscuit) (instance ?A Eating) (names "John" ?JOHN) (agent ?A ?JOHN) (patient ?A ?B)))
+# note: number: "they" is the plural dogs
+& The dogs ran.
+They barked.
+=> (exists (?D ?B) (and (instance ?D DomesticDog) (instance ?B Barking) (agent ?B ?D)))
+# note: a SUMO constant as the referent: Scotland
+& Adam flew to Scotland.
+It is beautiful.
+=> (exists (?A) (and (instance ?A SubjectiveStrongPositiveAttribute) (attribute Scotland ?A)))
+# note: a possessive: "his" is the most recent man, and his car gets the referent's conditions
+& John bought bread.
+& Adam flew to Scotland.
+His car is red.
+=> (exists (?ADAM ?C) (and (instance ?ADAM Human) (names "Adam" ?ADAM) (instance ?C Automobile) (possesses ?ADAM ?C) (color ?C Red)))
+# note: a referent inside a negation is not accessible (DRT): "it" has no antecedent, so it stays a pronoun
+& John does not own a car.
+It is red.
+=> (exists (?IT) (and (instance ?IT Object) (color ?IT Red)))

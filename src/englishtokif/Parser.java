@@ -60,9 +60,12 @@ public class Parser {
         public final String kif;
         public final double score;
         public final List<String> unknownTerms;
+        /** The word each variable was named from ("?S" -> "store"), where known: for referring back to it. */
+        public Map<String, String> heads = Map.of();
         Result(String kif, double score, List<String> unknownTerms) {
             this.kif = kif; this.score = score; this.unknownTerms = unknownTerms;
         }
+        Result withHeads(Map<String, String> h) { heads = h; return this; }
         @Override public String toString() {
             return kif + "   [score " + String.format("%.1f", score)
                    + (unknownTerms.isEmpty() ? "" : ", new terms: " + unknownTerms) + "]";
@@ -165,9 +168,11 @@ public class Parser {
         Map.entry("herself", new String[]{"SHE", "Human"}),
         Map.entry("they", new String[]{"THEY", "Human"}),
         Map.entry("them", new String[]{"THEY", "Human"}),
-        Map.entry("themselves", new String[]{"THEY", "Human"}));
+        Map.entry("themselves", new String[]{"THEY", "Human"}),
+        Map.entry("it", new String[]{"IT", "Object"}),
+        Map.entry("itself", new String[]{"IT", "Object"}));
     private static final Map<String, String> POSSESSIVE = Map.of("my", "i", "your", "you", "his", "he", "her", "she",
-                                                                 "their", "they");
+                                                                 "their", "they", "its", "it");
     /** Nouns for a relation to the possessor: "her friend" -> (friend ?F ?SHE). {class, relation pattern}. */
     private static final Map<String, String[]> RELATIONAL = Map.of(
         "friend", new String[]{"Human", "(friend %X %O)"},
@@ -311,7 +316,7 @@ public class Parser {
                 boolean writtenOk = !out.isEmpty() && Simplifier.invented(out.get(0)).isEmpty();
                 List<Result> m = new ArrayList<>();
                 for (Result r : parse0(moved))
-                    m.add(writtenOk ? new Result(r.kif, Math.min(r.score, out.get(0).score - 0.5), r.unknownTerms) : r);
+                    m.add(writtenOk ? new Result(r.kif, Math.min(r.score, out.get(0).score - 0.5), r.unknownTerms).withHeads(r.heads) : r);
                 if (!m.isEmpty()) {
                     Map<String, Result> all = new LinkedHashMap<>();
                     for (Result r : m) all.merge(r.kif, r, (a, b) -> a.score >= b.score ? a : b);
@@ -330,7 +335,7 @@ public class Parser {
         for (Result r : out) {
             List<String> bad = unknownSymbols(r.kif);
             if (!bad.isEmpty()) { dropped.addAll(bad); continue; }
-            Result n = new Result(specificAttributes(r.kif), r.score, r.unknownTerms);
+            Result n = new Result(specificAttributes(r.kif), r.score, r.unknownTerms).withHeads(r.heads);
             narrowed.merge(n.kif, n, (a, b) -> a.score >= b.score ? a : b);
         }
         return new ArrayList<>(narrowed.values());
@@ -348,6 +353,21 @@ public class Parser {
      * its "unknown symbol" for them is no objection. A SUMO term it does not
      * know is one.
      */
+    /** Is the word a past or future marker of a verb group: "went", "walked", "was", "will"? null: neither. */
+    public String tenseOfWord(String w) {
+        String x = w.toLowerCase();
+        if (x.equals("will") || x.equals("shall")) return "future";
+        if (Set.of("was", "were", "did", "had").contains(x)) return "past";
+        if (x.endsWith("ing") || x.endsWith("s") && !x.endsWith("ss")) return null;
+        List<String> l = verbLemmas(x);
+        return !l.isEmpty() && !l.contains(x) ? "past" : null;
+    }
+
+    public Grammar grammar() { return grammar; }
+
+    /** The singular forms of a word ("dogs" -> "dog"). */
+    public List<String> singularsOf(String w) { return singulars(w.toLowerCase()); }
+
     public boolean isLexiconTerm(String sym) {
         return false;      // the project's terms are declared in data/*.kif, which sigma-rs is given too
     }
@@ -657,7 +677,7 @@ public class Parser {
         for (Sem s : sentence(0, toks.length)) {
             aliases = new HashMap<>();
             String kif = nameVariables(resolveAliases(render(s.box, new LinkedHashMap<>(), false, true)));
-            Result r = new Result(kif, s.score, dedupe(s.unknown));
+            Result r = new Result(kif, s.score, dedupe(s.unknown)).withHeads(lastHeads);
             best.merge(kif, r, (a, b) -> a.score >= b.score ? a : b);
         }
         List<Result> out = new ArrayList<>(best.values());
@@ -4257,8 +4277,17 @@ public class Parser {
         m = PLACEHOLDER.matcher(kif);
         while (m.find()) m.appendReplacement(sb, Matcher.quoteReplacement(names.get(m.group())));
         m.appendTail(sb);
+        lastHeads = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : names.entrySet()) {
+            String word = varClass.get(e.getKey());
+            if (word != null && !word.startsWith("=") && Character.isLetter(word.charAt(0)) && !tax.isKnown(word))
+                lastHeads.put(e.getValue(), word.toLowerCase());
+        }
         return sb.toString();
     }
+
+    /** The head words of the variables last named. */
+    private Map<String, String> lastHeads = new LinkedHashMap<>();
 
     /** "my wheel" -> "MyWheel"; drops characters not allowed in SUMO symbols. */
     private String camel(int i, int k) { return camel(i, k, false); }

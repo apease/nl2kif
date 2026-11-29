@@ -27,10 +27,10 @@ public final class TestStatus {
      */
     record Test(String file, int line, String category, String options, String sentence,
                 List<String> expected, String note, boolean sharedWording, List<String> wrong,
-                List<String> facts, List<String> answers) {
+                List<String> facts, List<String> answers, List<String> discourse) {
         Test(String file, int line, String category, String options, String sentence,
              List<String> expected, String note, boolean sharedWording) {
-            this(file, line, category, options, sentence, expected, note, sharedWording, List.of(), List.of(), List.of());
+            this(file, line, category, options, sentence, expected, note, sharedWording, List.of(), List.of(), List.of(), List.of());
         }
         /** A question test: it has statements or answers, or is a question. */
         boolean question() {
@@ -69,20 +69,27 @@ public final class TestStatus {
         String category = file.getFileName().toString(), options = "", note = null;
         String sentence = null;
         int sentenceLine = 0;
-        List<String> expected = new ArrayList<>(), wrong = new ArrayList<>(), facts = new ArrayList<>(), answers = new ArrayList<>();
+        List<String> expected = new ArrayList<>(), wrong = new ArrayList<>(), facts = new ArrayList<>(), answers = new ArrayList<>(),
+                     discourse = new ArrayList<>();
         List<String> lines = Files.readAllLines(file);
         for (int i = 0; i <= lines.size(); i++) {
             String raw = i < lines.size() ? lines.get(i).strip() : "## end";
             boolean expectation = raw.startsWith("=>") || raw.startsWith("!>") || raw.startsWith("?>");
             if (sentence != null && !expectation) {          // the previous test is complete
                 out.add(new Test(file.toString(), sentenceLine, category, options, sentence,
-                                 List.copyOf(expected), note, false, List.copyOf(wrong), List.copyOf(facts), List.copyOf(answers)));
+                                 List.copyOf(expected), note, false, List.copyOf(wrong), List.copyOf(facts), List.copyOf(answers),
+                                 List.copyOf(discourse)));
                 sentence = null;
                 note = null;
                 expected.clear();
                 wrong.clear();
                 facts.clear();
                 answers.clear();
+                discourse.clear();
+            }
+            if (raw.startsWith("& ")) {                       // an earlier sentence of the discourse
+                discourse.add(raw.substring(2).strip());
+                continue;
             }
             if (raw.startsWith("+ ") || raw.equals("+")) {   // a statement for the next question
                 if (raw.length() > 2) facts.add(raw.substring(2).strip());
@@ -205,6 +212,7 @@ public final class TestStatus {
         } catch (IOException | RuntimeException e) {
             return new Outcome(t, Status.ERROR, 0, List.of(), "bad options: " + e.getMessage(), List.of(), 0);
         }
+        if (!t.discourse().isEmpty()) return runDiscourse(t, p);
         if (t.question()) return runQuestion(t, p);
         long start = System.nanoTime();
         List<Parser.Result> rs;
@@ -414,6 +422,56 @@ public final class TestStatus {
     }
 
     private static double ms(long start) { return (System.nanoTime() - start) / 1e6; }
+
+    /**
+     * A discourse test, as chat mode does it: each "&" sentence is translated
+     * (its best reading) and its DRS added; then the test's sentence has its
+     * pronouns resolved against them and is translated.
+     */
+    private Outcome runDiscourse(Test t, Parser p) {
+        long start = System.nanoTime();
+        Discourse d = new Discourse(grammar);
+        List<String[]> facts = new ArrayList<>();
+        try {
+            int n = 0;
+            for (String s : t.discourse()) {
+                n++;
+                List<Parser.Result> rs = timed(t, () -> p.parse(s));
+                if (rs == null || rs.isEmpty())
+                    return new Outcome(t, Status.NO_READING, ms(start), List.of(), "The earlier sentence \"" + s + "\" has no translation.",
+                                       List.of(), 0, facts, null);
+                facts.add(new String[]{s, rs.get(0).kif});
+                d.add(n, s, rs.get(0).kif, rs.get(0).heads, Discourse.tenseOf(s, p), p);
+            }
+            Discourse.Rewrite rw = timed(t, () -> d.resolve(t.sentence(), p, Discourse.tenseOf(t.sentence(), p)));
+            String text = rw == null ? t.sentence() : rw.sentence();
+            List<Parser.Result> rs = timed(t, () -> p.parse(text));
+            if (rs == null) return new Outcome(t, Status.TIMEOUT, ms(start), List.of(), "timed out", List.of(), 0, facts, null);
+            if (rw != null) {
+                rs = Discourse.keeping(rs, rw.resolutions());
+                List<Parser.Result> withPossessives = new ArrayList<>();
+                for (Parser.Result r : rs) {
+                    String k = d.applyPossessives(r.kif, rw.resolutions());
+                    if (k != null) withPossessives.add(new Parser.Result(k, r.score, r.unknownTerms));
+                }
+                rs = withPossessives;
+            }
+            Outcome o = judge(t, rs, p.rejections(), ms(start), p);
+            String how = rw == null ? "No pronoun was resolved." : "Read as \"" + text + "\"" + resolutions(rw) + ".";
+            return new Outcome(t, o.status(), o.millis(), o.readings(), (how + " " + o.reason()).strip(), o.rejections(), o.rank(), facts, null);
+        } catch (ExecutionException e) {
+            return new Outcome(t, Status.ERROR, ms(start), List.of(), "the translator failed: " + e.getCause(), List.of(), 0, facts, null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Outcome(t, Status.ERROR, 0, List.of(), "interrupted", List.of(), 0, facts, null);
+        }
+    }
+
+    private static String resolutions(Discourse.Rewrite rw) {
+        List<String> out = new ArrayList<>();
+        for (Discourse.Resolution r : rw.resolutions()) out.add(r.pronoun() + " = " + r.referent().phrase());
+        return out.isEmpty() ? "" : " (" + String.join(", ", out) + ")";
+    }
 
     /** How the translator's reading differs from the expected one. */
     private static String describe(String expected, String got) {

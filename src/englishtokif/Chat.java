@@ -148,6 +148,7 @@ public final class Chat {
         this.simplifier = simplifier;
         this.timeout = timeout;
         this.candidates = candidates;
+        this.discourse = new Discourse(parser.grammar());
     }
 
     // ------------------------------------------------------------------ the loop
@@ -201,7 +202,7 @@ public final class Chat {
             case "/forget" -> {
                 List<Fact> old = new ArrayList<>(kb.facts);
                 kb.facts.clear();
-                if (commit()) say("  Retracted all " + old.size() + " statements.");
+                if (commit()) { say("  Retracted all " + old.size() + " statements."); discourse.clear(); }
                 else { kb.facts.addAll(old); kb.write(); }
             }
             case "/timeout" -> {
@@ -210,6 +211,13 @@ public final class Chat {
                 catch (NumberFormatException e) { say("  Not a number: " + w[1]); }
             }
             case "/proofs" -> say("  Proofs are written to " + proofDir);
+            case "/drs" -> {
+                if (discourse.boxes().isEmpty()) say("  The discourse is empty: no statement has been made in this chat yet.");
+                for (Discourse.Box b : discourse.boxes()) {
+                    say("  " + b.show());
+                    for (Discourse.Referent r : b.referents()) say("      " + r.describe());
+                }
+            }
             default -> say("  Unknown command " + w[0] + ". Type /help.");
         }
         return true;
@@ -218,13 +226,25 @@ public final class Chat {
     // ------------------------------------------------------------------ statements
 
     private void statement(String english) throws IOException {
+        // co-reference: pronouns resolved against the discourse's DRSs, by agreement, SUMO's types and salience
+        String tense = Discourse.tenseOf(english, parser);
+        Discourse.Rewrite drw;
+        try (Progress.Task t = Progress.start("resolving references")) { drw = discourse.resolve(english, parser, tense); }
+        String text = english;
+        if (drw != null) {
+            showResolutions(drw);
+            if (!drw.sentence().equals(english)) { text = drw.sentence(); say("  (read as: " + text + ")"); }
+        }
+        current = drw;
+        currentTense = tense;
         List<Parser.Result> rs;
-        try (Progress.Task t = Progress.start("translating")) { rs = parser.parse(english); }
+        try (Progress.Task t = Progress.start("translating")) { rs = parser.parse(text); }
+        if (drw != null) rs = Discourse.keeping(rs, drw.resolutions());      // the referents stay what they are
         Main.reportReadings(rs, parser.rejections());
-        String sentence = english;
+        String sentence = text;
         boolean poor = rs.isEmpty() || !Simplifier.invented(rs.get(0)).isEmpty();
         if (poor && simplifier != null) {
-            Simplifier.Outcome o = simplifier.process(english);
+            Simplifier.Outcome o = simplifier.process(text);
             if (o.simplified() && o.chosen().sentences().size() == 1) {
                 sentence = o.chosen().sentences().get(0).sentence();
                 rs = o.chosen().sentences().get(0).results();
@@ -248,12 +268,24 @@ public final class Chat {
         Chosen c = choose(rs);
         if (c == null) return;
         if (c.kif.matches("(?s).*\\?(WHO|WHAT|WHERE)\\b.*")) { say("  That looks like a question; end it with \"?\"."); return; }
+        if (current != null) {                          // possessives: "his car" -> the referent's car
+            String withRefs = discourse.applyPossessives(c.kif, current.resolutions());
+            if (withRefs == null) say("  (a possessive's referent does not fit the relations it is in, so it is left unresolved)");
+            else c = new Chosen(withRefs, c.warnings, c.heads);
+        }
         Fact f = new Fact(kb.nextId, LocalDateTime.now().withNano(0).toString(), english, c.kif);
         kb.facts.add(f);
         if (!commit()) { kb.facts.remove(f); kb.write(); return; }
         kb.nextId++;
         say("  #" + f.id() + " asserted: " + f.kif()
             + (c.warnings > 0 ? "   (" + c.warnings + " sigma-rs warning" + (c.warnings == 1 ? "" : "s") + ")" : ""));
+        // the statement's DRS: its entities become discourse referents
+        Discourse.Box box = discourse.add(f.id(), english, f.kif(), c.heads, currentTense, parser,
+                                          current == null ? List.of() : current.resolutions());
+        if (box != null)
+            for (Discourse.Referent r : box.referents())
+                if (discourse.mentioned().contains(r)) say("     DRS: " + r.label + " (" + r.phrase() + ") mentioned again");
+                else say("     DRS: + " + r.describe());
         say("     checking it against SUMO in the background...");
         pending.add(checks.submit(() -> contradictionCheck(f)));
     }
@@ -269,7 +301,7 @@ public final class Chat {
         return false;
     }
 
-    private record Chosen(String kif, int warnings) {}
+    private record Chosen(String kif, int warnings, Map<String, String> heads) {}
 
     /**
      * The first reading (in the parser's order) that sigma-rs accepts with no
@@ -284,7 +316,7 @@ public final class Chat {
             SigmaRs.Validation v = sigma.validate(rs.get(i).kif);
             if (!v.ran()) { say("  sigma-rs could not check the translation: " + v.failure()); return null; }
             if (v.errors() == 0) {
-                if (best == null || v.warnings() < best.warnings) best = new Chosen(rs.get(i).kif, v.warnings());
+                if (best == null || v.warnings() < best.warnings) best = new Chosen(rs.get(i).kif, v.warnings(), rs.get(i).heads);
                 if (v.warnings() == 0) break;
             } else if (firstErrors == null) { firstErrors = v; firstKif = rs.get(i).kif; }
         }
@@ -329,6 +361,22 @@ public final class Chat {
     // ------------------------------------------------------------------ questions
 
     private void question(String english, BufferedReader in) throws IOException {
+        // pronouns in a question refer back too: "Where did he go?" -> "Where did John go?"
+        Discourse.Rewrite drw;
+        try (Progress.Task t = Progress.start("resolving references")) {
+            drw = discourse.resolve(english, parser, Discourse.tenseOf(english, parser), (x, ref) -> {
+                Questions.Rewrite qr = Questions.rewrite(x);
+                if (qr.kind() == Questions.Kind.UNSUPPORTED || qr.kind() == Questions.Kind.NOT_A_QUESTION) return Double.NaN;
+                for (Questions.Reading rd : Questions.readings(parser, qr, 3))
+                    if (Discourse.keeps(rd.result().kif, ref)) return rd.result().score;
+                return Double.NaN;
+            });
+        }
+        if (drw != null && !drw.sentence().equals(english)) {
+            showResolutions(drw);
+            english = drw.sentence();
+            say("  (read as: " + english + ")");
+        }
         Questions.Rewrite rw = Questions.rewrite(english);
         if (rw.kind() == Questions.Kind.UNSUPPORTED) { say("  " + rw.message()); return; }
         if (rw.kind() == Questions.Kind.NOT_A_QUESTION) { statement(english); return; }
@@ -439,6 +487,26 @@ public final class Chat {
 
     String whenConjecture(String kif) { return Questions.whenConjecture(parser, kif); }
 
+    // ------------------------------------------------------------------ discourse
+
+    private final Discourse discourse;
+    private Discourse.Rewrite current;           // the resolutions of the statement being asserted
+    private String currentTense = "present";
+
+    /** Print each pronoun's referent and the DRS it was taken from. */
+    private void showResolutions(Discourse.Rewrite drw) {
+        for (Discourse.Resolution r : drw.resolutions()) {
+            say("  \"" + r.pronoun() + "\" refers to " + r.referent().label + " (" + r.referent().phrase() + "), from the "
+                + (r.box() == null ? "discourse" : r.box().show()));
+            if (!r.rivals().isEmpty()) {
+                List<String> others = new ArrayList<>();
+                for (Discourse.Referent x : r.rivals()) if (x != r.referent() && !others.contains(x.label + " (" + x.phrase() + ")"))
+                    others.add(x.label + " (" + x.phrase() + ")");
+                if (!others.isEmpty()) say("    (also possible, but less likely: " + String.join(", ", others) + ")");
+            }
+        }
+    }
+
     private String answers(Map<String, String> bindings, String variable) { return answers(bindings, variable, Map.of()); }
 
     private String answers(Map<String, String> bindings, String variable, Map<String, VampireQa.Skolem> skolems) {
@@ -498,8 +566,10 @@ public final class Chat {
             /facts          the statements asserted so far, with their numbers
             /retract N      withdraw statement N        /forget   withdraw them all
             /timeout S      the prover's time limit     /proofs   where proofs are written
+            /drs            the discourse: each statement's DRS and its referents
             /quit           leave (Ctrl-D too)
-          People named in statements are the same individual throughout the chat ("John" is John).""";
+          Pronouns (he, she, it, they, his, her, its, their) refer back to the people and things of
+          earlier statements: by gender, number, SUMO's types, tense and how recently they were mentioned.""";
 
     // ------------------------------------------------------------------ command line
 
@@ -512,7 +582,7 @@ public final class Chat {
         Path grammarFile = Path.of(args[1]);
         String name = "chat", sigmaExe = "sumo", prover = null, sheetArg = null, llmSpec = null, llmUrl = null;
         String vampirePath = null, vampireOptions = null;
-        boolean noVampireQa = false;
+        boolean noVampireQa = false, named = false;
         List<String> sigmaArgs = new ArrayList<>();
         int timeout = 30, candidates = 5;
         Parser.TenseMode tense = Parser.TenseMode.IGNORE;
@@ -534,6 +604,7 @@ public final class Chat {
                 case "--vampire" -> vampirePath = args[++i];
                 case "--vampire-options" -> vampireOptions = args[++i];
                 case "--no-vampire-qa" -> noVampireQa = true;
+                case "--named-individuals" -> named = true;
                 default -> { System.err.println("chat: unknown option " + args[i]); System.exit(2); }
             }
         }
@@ -553,7 +624,7 @@ public final class Chat {
         }
         ProcessTypes pt = Main.loadProcessTypes(sheetArg, grammarFile);
         Parser p = new Parser(g).allowUnknownTerms(true).maxResults(Math.max(candidates, 5)).tenseMode(tense)
-                                .processTypes(pt).namedIndividuals(true);
+                                .processTypes(pt).namedIndividuals(named);
         VampireQa.configure(sigma, vampirePath, vampireOptions, noVampireQa, backend, p);
         Simplifier simplifier = null;
         if (llmSpec != null)
