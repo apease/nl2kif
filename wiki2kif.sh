@@ -8,15 +8,20 @@
 #   --keep-going  don't stop at the reference sections (References, Other websites, ...)
 #   --development use SUMO's development/ .kif files too (sumo-dev.grammar, and sigma-rs's
 #                 SUMO-dev.lmdb), as start.sh --development does
-#   --no-llm    don't simplify sentences the grammar cannot read with the LLM
+#   --no-llm    don't simplify sentences the grammar cannot read with an LLM
+#   --no-frontier  simplify with the local LLM only, not the Frontier model LLM
+#   --frontier-model NAME  the Frontier model LLM model (default: start.sh's)
 #   --no-sigma  don't check the translations with sigma-rs
 #   --model NAME  the Ollama model for simplification (default: start.sh's, llama3.1:8b)
 #   -h, --help  this help
 # Everything after "--" goes to "nl2kif translate", for example: -- --named-individuals
 #
 # The LLM simplifier and sigma-rs are on by default: ./start.sh --setup-only sets them up
-# first (it starts Ollama and pulls the model if needed, installs sigma-rs if needed, and
-# loads the grammar's .kif files into sigma-rs). A sentence the grammar cannot read, or
+# first (it asks, the first time, whether Frontier model LLM may be used, and queries how much of
+# Frontier model LLM's token budget is used, with a notice at 50%, 75% and 90% and the reset time; it
+# starts Ollama, the local fallback, and pulls its model if needed; it installs sigma-rs if
+# needed, and loads the grammar's .kif files into sigma-rs). the Frontier model LLM,
+# simplifies sentences when it is authorized; at 95% of its budget the local model is used. A sentence the grammar cannot read, or
 # whose translation sigma-rs rejects, is rewritten by the LLM and tried again. If either
 # can't be set up, the page is translated without it, and the script says so.
 #
@@ -41,7 +46,7 @@ UA="nl2kif-wiki2kif/1.0 (https://github.com/apease/nl2kif)"
 die() { echo "error: $1" >&2; shift; for h in "$@"; do echo "  -> $h" >&2; done; exit 1; }
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-OUT="" JSON="" URL="" KEEP_GOING=0 DEVELOPMENT=0 USE_LLM=1 USE_SIGMA=1 MODEL=""
+OUT="" JSON="" URL="" KEEP_GOING=0 DEVELOPMENT=0 USE_LLM=1 USE_SIGMA=1 MODEL="" USE_FRONTIER=1 FRONTIER_MODEL=""
 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -50,6 +55,8 @@ while [ $# -gt 0 ]; do
     --keep-going) KEEP_GOING=1; shift ;;
     --development) DEVELOPMENT=1; shift ;;
     --no-llm) USE_LLM=0; shift ;;
+    --no-frontier) USE_FRONTIER=0; shift ;;
+    --frontier-model) [ $# -ge 2 ] || die "--frontier-model needs a name"; FRONTIER_MODEL="$2"; shift 2 ;;
     --no-sigma) USE_SIGMA=0; shift ;;
     --model) [ $# -ge 2 ] || die "--model needs a name"; MODEL="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -75,6 +82,8 @@ SETUP=(--setup-only --settings-file "$WORK/settings")
 [ "$USE_SIGMA" = 0 ] && SETUP+=(--no-sigma)
 [ "$DEVELOPMENT" = 1 ] && SETUP+=(--development)
 [ -n "$MODEL" ] && SETUP+=(--model "$MODEL")
+[ "$USE_FRONTIER" = 0 ] && SETUP+=(--no-frontier)
+[ -n "$FRONTIER_MODEL" ] && SETUP+=(--frontier-model "$FRONTIER_MODEL")
 echo "setting up NL2KIF$([ "$USE_LLM" = 1 ] && echo ", the LLM")$([ "$USE_SIGMA" = 1 ] && echo " and sigma-rs") with ./start.sh --setup-only..." >&2
 if ! "$HERE/start.sh" "${SETUP[@]}" >&2; then
   die "setting up NL2KIF failed (the messages above say why)" "fix that, or turn off what failed: --no-llm, --no-sigma"
@@ -90,12 +99,16 @@ GRAMMAR="$NL2KIF_GRAMMAR"
 given() { printf '%s\n' ${EXTRA[@]+"${EXTRA[@]}"} | grep -qx -- "$1"; }
 TOOLS=()
 if [ "$NL2KIF_USE_LLM" = 1 ] && ! given --llm; then TOOLS+=(--llm "$NL2KIF_LLM" --llm-url "$NL2KIF_LLM_URL"); fi
+# Frontier model LLM, when start.sh found it authorized and under 95% of its token budget; translate
+# itself gives the notices as the budget is used, and switches to the local model at 95%
+if [ "${NL2KIF_USE_FRONTIER:-0}" = 1 ] && ! given --no-frontier; then TOOLS+=(--frontier-model "$NL2KIF_FRONTIER_MODEL")
+elif ! given --frontier && ! given --frontier-model; then TOOLS+=(--no-frontier); fi
 if [ "$NL2KIF_USE_SIGMA" = 1 ] && ! given --sigma; then
   TOOLS+=(--validate --sigma "$NL2KIF_SIGMA_BIN" --sigma-db "$NL2KIF_SIGMA_DB")
 fi
 LLM_STATE="$([ "$NL2KIF_USE_LLM" = 1 ] && echo "on (${NL2KIF_LLM#ollama:})" || { [ "$USE_LLM" = 1 ] && echo "off: it could not be set up (see above)" || echo "off (--no-llm)"; })"
 SIGMA_STATE="$([ "$NL2KIF_USE_SIGMA" = 1 ] && echo on || { [ "$USE_SIGMA" = 1 ] && echo "off: it could not be set up (see above)" || echo "off (--no-sigma)"; })"
-echo "LLM simplifier: $LLM_STATE; sigma-rs checks: $SIGMA_STATE" >&2
+echo "frontier model: ${NL2KIF_FRONTIER_STATE:-off}; local LLM: $LLM_STATE; sigma-rs checks: $SIGMA_STATE" >&2
 
 # the wiki's address and the page title, from the URL
 if [ -n "$URL" ]; then

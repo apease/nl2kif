@@ -187,7 +187,7 @@ public class Main {
                                during long operations; 1 timings and choices; 2 commands run,
                                readings and rejections; 3 everything sent to and from sigma-rs and the LLM
               chat GRAMMAR [--name NAME] [--sigma PATH] [--sigma-db DIR] [--prover NAME]
-                   [--prover-timeout S] [--tense ...] [--llm SPEC]
+                   [--prover-timeout S] [--tense ...] [--llm SPEC] [--no-frontier] [--frontier-model M]
                                                converse with a sigma-rs knowledge base: statements are
                                                asserted (and checked for contradictions in the
                                                background), questions are answered by a theorem prover
@@ -227,6 +227,14 @@ public class Main {
                                                                 (default: data/ProcessTypes.csv; "none": off)
                                                --log FILE       where to explain rejected interpretations
                                                                 (default: translation.log)
+                                               --frontier       simplify sentences with the Frontier model LLM
+                                                                (the default, once authorized: start.sh asks, or
+                                                                java englishtokif.Frontier -a), falling back to the
+                                                                local LLM of --llm at 95% of its token budget
+                                               --no-frontier    use only the local LLM of --llm
+                                               --frontier-model M  the Frontier model LLM model (default: DEFAULT_MODEL)
+                                               --frontier-url URL  the provider's API (default: ANTHROPIC_BASE_URL,
+                                                                else https://api.anthropic.com)
                                                --llm SPEC       simplify sentences with a local LLM:
                                                                 ollama:MODEL, openai:MODEL (llama.cpp,
                                                                 LM Studio, vLLM...) or command:CMD
@@ -435,6 +443,7 @@ public class Main {
         String llmSpec = null, llmUrl = null, sigmaExe = "sumo", prover = null;
         Simplifier.Mode simplify = Simplifier.Mode.AUTO;
         int llmAttempts = 3, llmTimeout = 120;
+        final Frontier.Settings frontier = new Frontier.Settings();
         final List<String> sigmaArgs = new ArrayList<>(), sentences = new ArrayList<>();
     }
 
@@ -459,7 +468,7 @@ public class Main {
             .maxResults(validate ? Math.max(options.count, candidates) : options.count).tenseMode(options.tense).clock(options.clock)
             .processTypes(sheet).namedIndividuals(options.named);
         if (sigma != null) VampireQa.configure(sigma, options.vampirePath, options.vampireOptions, options.noVampireQa, backend, parser);
-        Simplifier simplifier = options.llmSpec == null ? null : makeSimplifier(options, parser, grammarFile);
+        Simplifier simplifier = makeSimplifier(options, parser, grammarFile);
         if (options.transcriptFile != null) transcript = makeTranscript(options);
         try (java.io.PrintWriter log = new java.io.PrintWriter(java.nio.file.Files.newBufferedWriter(options.logFile))) {
             writeLogHeader(log, sheet, simplifier, options);
@@ -493,6 +502,11 @@ public class Main {
     private static TranslateOptions parseTranslateOptions(String[] args, Grammar grammar) throws IOException {
         TranslateOptions options = new TranslateOptions();
         for (int index = 2; index < args.length; index++) {
+            int llmWords = llmOption(options, args, index);      // --llm..., --simplify, --frontier...
+            if (llmWords > 0) {
+                index += llmWords - 1;
+                continue;
+            }
             switch (args[index]) {
                 case "-t" -> {
                     KifReader kifReader = new KifReader(ENGLISH);
@@ -513,12 +527,6 @@ public class Main {
                 case "--log" -> options.logFile = Path.of(args[++index]);
                 case "--kif-out" -> options.kifOutFile = Path.of(args[++index]);
                 case "--source" -> options.kifSource = args[++index];
-                case "--llm" -> options.llmSpec = args[++index];
-                case "--llm-url" -> options.llmUrl = args[++index];
-                case "--llm-prompt" -> options.llmPrompt = Path.of(args[++index]);
-                case "--llm-attempts" -> options.llmAttempts = Integer.parseInt(args[++index]);
-                case "--llm-timeout" -> options.llmTimeout = Integer.parseInt(args[++index]);
-                case "--simplify" -> options.simplify = Simplifier.Mode.valueOf(args[++index].toUpperCase());
                 case "--validate" -> validate = true;
                 case "--validate-candidates" -> candidates = Integer.parseInt(args[++index]);
                 case "--check-consistency" -> checkConsistency = true;
@@ -576,23 +584,56 @@ public class Main {
 
     //=======================================
     /**
-     * Make the language model simplifier of --llm; with --validate, a rewrite that sigma-rs
-     * rejects counts as not read. Side effect: exits on a bad --llm specification.
+     * Read one language model option of the translate command: --llm SPEC, --llm-url URL,
+     * --llm-prompt FILE, --llm-attempts N, --llm-timeout S, --simplify MODE, or a frontier
+     * option (--frontier, --no-frontier, --frontier-model MODEL, --frontier-url URL). Side
+     * effect: changes the options.
+     *
+     * @param options the translate options
+     * @param args the command line
+     * @param index the position of the option
+     * @return how many words the option took (0 if it is not a language model option)
+     */
+    private static int llmOption(TranslateOptions options, String[] args, int index) {
+        int frontierWords = options.frontier.parse(args, index);
+        if (frontierWords > 0) return frontierWords;
+        String value = index + 1 < args.length ? args[index + 1] : null;
+        switch (args[index]) {
+            case "--llm" -> options.llmSpec = value;
+            case "--llm-url" -> options.llmUrl = value;
+            case "--llm-prompt" -> options.llmPrompt = Path.of(value);
+            case "--llm-attempts" -> options.llmAttempts = Integer.parseInt(value);
+            case "--llm-timeout" -> options.llmTimeout = Integer.parseInt(value);
+            case "--simplify" -> options.simplify = Simplifier.Mode.valueOf(value.toUpperCase());
+            default -> { return 0; }
+        }
+        return 2;
+    }
+
+    //=======================================
+    /**
+     * Make the language model simplifier: the Frontier model LLM, when it is authorized
+     * (unless --no-frontier), with the local model of --llm as its fallback; or the local model
+     * alone. With --validate, a rewrite that sigma-rs rejects counts as not read. Side effects:
+     * prints which model is used; exits on a bad --llm specification.
      *
      * @param options the translate options
      * @param parser the parser
      * @param grammarFile the grammar's file, for finding the instructions
-     * @return the simplifier
+     * @return the simplifier, or null if there is no model to use
      * @throws IOException if the instructions cannot be read
      */
     private static Simplifier makeSimplifier(TranslateOptions options, Parser parser, Path grammarFile) throws IOException {
-        LlmClient llm = null;
+        LlmClient local = null;
         try {
-            llm = LlmClient.of(options.llmSpec, options.llmUrl, java.time.Duration.ofSeconds(options.llmTimeout));
+            if (options.llmSpec != null)
+                local = LlmClient.of(options.llmSpec, options.llmUrl, java.time.Duration.ofSeconds(options.llmTimeout));
         } catch (IllegalArgumentException error) {
             System.err.println("error: " + error.getMessage());
             System.exit(2);
         }
+        LlmClient llm = Frontier.client(options.frontier, local, System.err);
+        if (llm == null) return null;
         Simplifier simplifier = new Simplifier(llm, parser, Simplifier.loadPrompt(options.llmPrompt, grammarFile))
             .mode(options.simplify).maxAttempts(options.llmAttempts);
         System.err.println("simplifying with " + llm.describe() + " (" + options.simplify.name().toLowerCase() + ")");
@@ -665,7 +706,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-29.1 (documented source; a command line for every class)";
+    static final String VERSION = "2026-11-29.3 (Frontier model LLM, as the default simplifier; update.sh can replace itself)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;

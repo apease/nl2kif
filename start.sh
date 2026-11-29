@@ -3,7 +3,11 @@
 #   1. checks for a Java JDK (17 or later) and git/curl,
 #   2. compiles NL2KIF if the sources changed since the last build,
 #   3. builds the SUMO grammar if there is none (cloning SUMO if needed),
-#   4. starts the Ollama server and pulls the LLM model (for --llm),
+#   4. checks the Frontier model LLM, which simplifies sentences by default: asks the
+#      first time whether it may be used (and for an API key), then queries how much of its
+#      token budget is used, with a notice at 50%, 75% and 90% and the time it resets (at
+#      95% the local model is used instead); then starts the Ollama server and pulls the
+#      local LLM model, the fallback (for --llm),
 #   5. installs sigma-rs if needed and loads SUMO into its database (for --validate),
 #   6. starts the NL2KIF translator, with every helper that is working.
 #
@@ -15,7 +19,9 @@
 #
 # Usage: ./start.sh [OPTIONS] [-- TRANSLATE-OPTIONS-AND-SENTENCES...]
 #   --model NAME      Ollama model for sentence simplification (default: llama3.1:8b)
-#   --no-llm          don't use Ollama / the LLM simplifier
+#   --no-llm          don't simplify sentences with any LLM (neither Frontier model LLM nor Ollama)
+#   --no-frontier     don't use the Frontier model LLM: only the local Ollama model
+#   --frontier-model M  the Frontier model LLM model (default: NL2KIF_FRONTIER_MODEL, else NL2KIF's built-in default)
 #   --no-sigma        don't use sigma-rs validation
 #   --check-consistency  also ask sigma-rs's prover about contradictions with SUMO
 #   --chat            start chat mode instead: statements are asserted to sigma-rs,
@@ -24,7 +30,8 @@
 #   --require-all     stop with an error if Ollama or sigma-rs can't be set up
 #   --setup-only      set everything up, then exit without starting the translator
 #   --settings-file F with --setup-only: write what was set up to F, as shell variables
-#                     (NL2KIF_GRAMMAR, NL2KIF_LLM, NL2KIF_SIGMA_BIN, ...), for scripts such as wiki2kif.sh
+#                     (NL2KIF_GRAMMAR, NL2KIF_LLM, NL2KIF_USE_FRONTIER, NL2KIF_SIGMA_BIN, ...), for
+#                     scripts such as wiki2kif.sh
 #   --rebuild         recompile NL2KIF and rebuild the grammar
 #   --development     also load SUMO's development/ .kif files, into both NL2KIF's grammar
 #                     (sumo-dev.grammar) and sigma-rs (SUMO-dev.lmdb); off by default
@@ -39,7 +46,9 @@
 #   ./start.sh -- "John walks to a store."
 #
 # Environment overrides:
-#   NL2KIF_HOME   state and logs (default ~/.nl2kif)
+#   NL2KIF_HOME   state and logs (default ~/.nl2kif), and the answer to whether Frontier model LLM may be used
+#                 (frontier.properties) and its API key (anthropic-api-key), if kept there
+#   ANTHROPIC_API_KEY  the API key for Frontier model LLM (else NL2KIF_HOME/anthropic-api-key)
 #   SUMO_DIR      a SUMO checkout (default $NL2KIF_HOME/sumo, cloned if missing)
 #   OLLAMA_HOST   the Ollama server (default http://127.0.0.1:11434)
 #   SIGMA_BIN     the sigma-rs `sumo` binary (default: found on PATH or in ~/.sigmakee/bin)
@@ -54,6 +63,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NL2KIF_HOME="${NL2KIF_HOME:-$HOME/.nl2kif}"
+export NL2KIF_HOME                       # NL2KIF keeps the answer about Frontier model LLM there
+FRONTIER_MODEL="${NL2KIF_FRONTIER_MODEL:-}"
+USE_FRONTIER=1 FRONTIER_STATE="off (--no-frontier)"
 LOG_DIR="$NL2KIF_HOME/logs"
 SUMO_DIR="${SUMO_DIR:-$NL2KIF_HOME/sumo}"
 SUMO_REPO="https://github.com/ontologyportal/sumo"
@@ -76,7 +88,9 @@ TRANSLATE_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) [ $# -ge 2 ] || { echo "start.sh: --model needs a model name" >&2; exit 2; }; MODEL="$2"; shift ;;
-    --no-llm) USE_LLM=0 ;;
+    --no-llm) USE_LLM=0 USE_FRONTIER=0 FRONTIER_STATE="off (--no-llm)" ;;
+    --no-frontier) USE_FRONTIER=0 ;;
+    --frontier-model) [ $# -ge 2 ] || { echo "start.sh: --frontier-model needs a model name" >&2; exit 2; }; FRONTIER_MODEL="$2"; shift ;;
     --no-sigma) USE_SIGMA=0 ;;
     --check-consistency) CONSISTENCY=1 ;;
     --chat) CHAT=1 ;;
@@ -418,7 +432,49 @@ setup_ollama() {
   return 0
 }
 
+# ---------------------------------------------------------------- 4a. the Frontier model LLM
+
+# setup_frontier: make sure the user has authorized Frontier model LLM (asking, at a terminal, the first
+# time), then query its token budget: a notice at 50%, 75% and 90% used, with the reset time;
+# at 95% (or with no authorization, key or answer) the local model is used instead
+setup_frontier() {
+  step "Checking the frontier model (Frontier model LLM $FRONTIER_MODEL)"
+  local frontier=(java $JAVA_OPTS -cp "$BUILD" englishtokif.Frontier)
+  if ! "${frontier[@]}" -s 2>/dev/null | grep -q "^Frontier model LLM is authorized"; then
+    if "${frontier[@]}" -s 2>/dev/null | grep -q "^Frontier model LLM is not authorized"; then
+      info "you said Frontier model LLM may not be used; the local model simplifies sentences"
+      hint "to change that: java -cp $BUILD englishtokif.Frontier -a   (or ./start.sh --no-frontier to skip this step)"
+      FRONTIER_STATE="off: not authorized"; return 1
+    fi
+    if [ -t 0 ]; then
+      "${frontier[@]}" -a "$FRONTIER_MODEL" >&2 || true
+    else
+      info "Frontier model LLM has not been authorized, and there is no terminal to ask at; the local model is used"
+      hint "run ./start.sh in a terminal once, or: java -cp $BUILD englishtokif.Frontier -a"
+      FRONTIER_STATE="off: not authorized"; return 1
+    fi
+  fi
+  local out rc line
+  out="$("${frontier[@]}" -c "$FRONTIER_MODEL" 2>/dev/null)"; rc=$?
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    case "$line" in notice:*) printf '    %snotice:%s %s\n' "$YELLOW" "$R" "${line#notice: }" >&2 ;; *) info "$line" ;; esac
+  done <<< "$(printf '%s\n' "$out" | sed '$d')"
+  case $rc in
+    0) ok "sentences are simplified with Frontier model LLM $FRONTIER_MODEL; the local model is the fallback"
+       FRONTIER_STATE="on (Frontier model LLM $FRONTIER_MODEL)"; return 0 ;;
+    3) FRONTIER_STATE="off: 95% of Frontier model LLM's token budget is used"; return 1 ;;
+    4) hint "to authorize Frontier model LLM or give a key: java -cp $BUILD englishtokif.Frontier -a"
+       FRONTIER_STATE="off: not authorized, or no API key"; return 1 ;;
+    *) hint "check the network and the key (java -cp $BUILD englishtokif.Frontier -p \"Hello\")"
+       FRONTIER_STATE="off: the budget query failed"; return 1 ;;
+  esac
+}
+
+if [ "$USE_FRONTIER" = 1 ]; then setup_frontier || USE_FRONTIER=0; fi
 if [ "$USE_LLM" = 1 ]; then setup_ollama || { USE_LLM=0; optional_failed "the LLM simplifier"; }; fi
+FRONTIER_ARGS=(--no-frontier)
+[ "$USE_FRONTIER" = 1 ] && FRONTIER_ARGS=(--frontier-model "$FRONTIER_MODEL")
 
 # ---------------------------------------------------------------- 5. sigma-rs
 
@@ -553,7 +609,7 @@ if [ "$CHAT" = 1 ]; then
   [ "$USE_SIGMA" = 1 ] || die "Chat mode needs sigma-rs, which is not available (see above)." \
     "Fix the sigma-rs problem above, or set SIGMA_BIN to a working sigma-rs 'sumo' binary." \
     "Without sigma-rs, use the translator: ./start.sh --no-sigma"
-  ARGS=(chat "$GRAMMAR" --sigma "$SIGMA_BIN" --sigma-db "$SIGMA_DB" --chat-dir "$NL2KIF_HOME/chat")
+  ARGS=(chat "$GRAMMAR" --sigma "$SIGMA_BIN" --sigma-db "$SIGMA_DB" --chat-dir "$NL2KIF_HOME/chat" "${FRONTIER_ARGS[@]}")
   [ "$USE_LLM" = 1 ] && ARGS+=(--llm "ollama:$MODEL" --llm-url "$OLLAMA_URL")
   [ ${#TRANSLATE_ARGS[@]} -gt 0 ] && ARGS+=("${TRANSLATE_ARGS[@]}")
   step "Ready: chat mode"
@@ -564,7 +620,7 @@ if [ "$CHAT" = 1 ]; then
   exit $?
 fi
 
-ARGS=(translate "$GRAMMAR")
+ARGS=(translate "$GRAMMAR" "${FRONTIER_ARGS[@]}")
 [ "$USE_LLM" = 1 ] && ARGS+=(--llm "ollama:$MODEL" --llm-url "$OLLAMA_URL")
 if [ "$USE_SIGMA" = 1 ]; then
   ARGS+=(--validate --sigma "$SIGMA_BIN" --sigma-db "$SIGMA_DB")
@@ -580,6 +636,9 @@ if [ -n "$SETTINGS_FILE" ]; then        # for scripts: what was set up, as shell
     printf 'NL2KIF_USE_LLM=%q\n' "$USE_LLM"
     printf 'NL2KIF_LLM=%q\n' "ollama:$MODEL"
     printf 'NL2KIF_LLM_URL=%q\n' "$OLLAMA_URL"
+    printf 'NL2KIF_USE_FRONTIER=%q\n' "$USE_FRONTIER"
+    printf 'NL2KIF_FRONTIER_MODEL=%q\n' "$FRONTIER_MODEL"
+    printf 'NL2KIF_FRONTIER_STATE=%q\n' "$FRONTIER_STATE"
     printf 'NL2KIF_USE_SIGMA=%q\n' "$USE_SIGMA"
     printf 'NL2KIF_SIGMA_BIN=%q\n' "${SIGMA_BIN:-}"
     printf 'NL2KIF_SIGMA_DB=%q\n' "$SIGMA_DB"
@@ -589,7 +648,8 @@ if [ -n "$SETTINGS_FILE" ]; then        # for scripts: what was set up, as shell
 fi
 
 step "Ready"
-info "LLM simplifier:   $([ "$USE_LLM" = 1 ] && echo "on ($MODEL)" || echo off)"
+info "frontier model:   $FRONTIER_STATE"
+info "local LLM:        $([ "$USE_LLM" = 1 ] && echo "on ($MODEL)$([ "$USE_FRONTIER" = 1 ] && echo ", the fallback")" || echo off)"
 info "sigma-rs checks:  $([ "$USE_SIGMA" = 1 ] && echo "validation$([ "$CONSISTENCY" = 1 ] && echo " + contradiction check")" || echo off)"
 info "transcript:       ~/.nl2kif/transcript.txt   rejection log: $LOG_DIR/translation.log"
 if [ "$SETUP_ONLY" = 1 ]; then

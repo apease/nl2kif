@@ -689,6 +689,66 @@ Proper names that the translation introduces as constants (`NarendraModi`) are n
 
 `tools/mock_sigma.py` imitates the output of `sumo validate` and `sumo audit --json` with toy rules, to try the options without sigma-rs: `--sigma tools/mock_sigma.py`.
 
+### the Frontier model LLM (the default simplifier)
+
+Sentences the grammar cannot read are rewritten by a language model and read again (see the
+next section). By default that model is a Frontier model LLM (`DEFAULT_MODEL` of the Frontier module,
+through the provider's Messages API), once you have authorized it; the local model (Ollama, or
+any `--llm SPEC`) is the fallback.
+
+**Authorization.** Frontier model LLM is never used without your consent. The first time `start.sh` (or
+`wiki2kif.sh`, which runs it) starts at a terminal, it explains that the sentences, with the
+instructions in `data/simplify-prompt.txt`, would be sent over the internet to Anthropic's
+API under your API account and billed to it, and asks *Use Frontier model LLM to simplify sentences?
+[Y/n]*. If you say yes and no API key is set, it asks for one (made at
+the provider's API key page (its address is printed); typed without being shown) and offers to keep it
+in `~/.nl2kif/anthropic-api-key`, readable only by you. Otherwise set `ANTHROPIC_API_KEY`.
+The answer is kept in `~/.nl2kif/frontier.properties` (`NL2KIF_HOME` moves both files):
+
+```
+java -cp build englishtokif.Frontier -a     # ask again (and for a key)
+java -cp build englishtokif.Frontier -r     # take the authorization back
+java -cp build englishtokif.Frontier -s     # say what is authorized and where the key comes from
+```
+
+Without an authorization, or without a key, or with no terminal to ask at, the local model
+is used, and the scripts say why.
+
+**The token budget.** When they start, `start.sh` and `wiki2kif.sh` query Frontier model LLM
+(`Frontier -c`, a request of a few tokens) for how much of the token budget is used and
+when it resets, from the API's rate limit headers (`anthropic-ratelimit-tokens-*` and the
+input and output token limits; with a subscription, the `anthropic-ratelimit-unified-*`
+headers of the 5-hour and 7-day windows). They print, for example:
+
+```
+==> Checking the frontier model (Frontier model LLM)
+    Frontier model LLM's token budget (tokens limit): 80% used, 20% left; it resets at 2026-11-29 14:17:00 PST
+    notice: 75% of Frontier model LLM's token budget (tokens limit) is used (80% now). It resets at 2026-11-29 14:17:00 PST.
+    ✓ sentences are simplified with the Frontier model LLM; the local model is the fallback
+```
+
+A notice is given at 50%, 75% and 90% used, with the reset time. At 95% the local model is
+used instead. The translator reads the same headers on every reply, so the notices and the
+switch also happen during a long run (a Wikipedia page, a chat); when the budget resets,
+Frontier model LLM is used again. A request to Frontier model LLM that fails is answered by the local model.
+
+Note that what an API key's headers report is its rate limits, whose periods are short (the
+tokens per minute); the monthly spend limit of an account is not reported by the API.
+
+**Options** (translate and chat; start.sh and wiki2kif.sh pass them on):
+
+| Option | Meaning |
+|---|---|
+| `--frontier` | use Frontier model LLM when it is authorized (the default) |
+| `--no-frontier` | use only the local model of `--llm` |
+| `--frontier-model M` | the Frontier model LLM model (default: `DEFAULT_MODEL` of the Frontier module; start.sh also reads `NL2KIF_FRONTIER_MODEL`) |
+| `--frontier-url URL` | the provider's API (default `ANTHROPIC_BASE_URL`, else `https://api.anthropic.com`) |
+| `--llm frontier:MODEL` | Frontier model LLM as the only model, with no fallback and no budget switch |
+
+`./start.sh --no-frontier` and `./wiki2kif.sh --no-frontier` skip Frontier model LLM; `--no-llm` turns off
+both models. `tools/mock_frontier_server.py` stands in for the provider's API in the unit tests
+(its replies and budgets are made up).
+
 ### Simplifying free English with a local LLM
 
 `--llm` puts a large language model running on your own machine in front of the parser. It rewrites sentences the parser can't read into the restricted English, and the parser checks every rewrite:
@@ -1008,7 +1068,7 @@ for each option of the class's command line (for `Main`, each command and the ma
 options of `translate`). Run them all with
 
 ```
-./run-tests.sh                # all 28 test classes
+./run-tests.sh                # all 29 test classes
 ./run-tests.sh Parser Main    # only these classes' tests
 ```
 
@@ -1020,8 +1080,9 @@ reported as missing.
 
 The tests need a JDK (17 or later), `python3`, and the project's `sumo.grammar`. JUnit
 (`lib/junit-4.13.2.jar`, `lib/hamcrest-core-1.3.jar`) comes with the project, and is
-downloaded from Maven Central if it is missing. No sigma-rs, Vampire or language model is
-needed: the tests use the mock programs in `tools/`, and a model is a command that prints a
+downloaded from Maven Central if it is missing. No sigma-rs, Vampire, language model or
+Anthropic API key is needed: the tests use the mock programs in `tools/` (the tests never
+read your own authorization or key: they use an empty NL2KIF home), and a model is a command that prints a
 fixed reply (`--llm "command:echo John walks to a store."`). The fixtures are in
 `test/data`: a tiny knowledge base (`tiny.kif`), a few WordNet mapping lines, a candidate
 wording, a chat knowledge base, a Vampire answer and a small test file. The tests that need a
@@ -1066,7 +1127,9 @@ package as a whole (`javadoc -d doc -package src/englishtokif/*.java` makes the 
 | `SigmaRs` | Runs sigma-rs's `sumo validate` and `sumo audit` (with a temporary `.kif.tq` bundle) and reads their reports. |
 | `tools/mock_sigma.py` | A stand-in for sigma-rs's `sumo`, for testing. |
 | `Simplifier` | Sends sentences the parser can't read to a local LLM, checks each rewrite with the parser, and feeds the problems back. |
-| `LlmClient` | Talks to Ollama, an OpenAI-compatible server, or a local command. |
+| `LlmClient` | Talks to Ollama, an OpenAI-compatible server, a local command, or Frontier model LLM. |
+| `Frontier` | the Frontier model LLM: the user's authorization, the API key, the token budget and its notices, and the switch to the local model at 95%. |
+| `tools/mock_frontier_server.py` | A stand-in for the provider's Messages API, with made-up rate limit headers, for testing. |
 | `Json` | Minimal JSON quoting and parsing for the LLM servers. |
 | `data/simplify-prompt.txt` | The instructions and examples given to the LLM. |
 | `tools/mock_llm_server.py` | A stand-in LLM server for testing. |

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -264,5 +265,54 @@ public class MainTest {
     @Test public void verbosity() throws Exception {
         Cli.Output output = Cli.fork("", "Main", "-vv", "kb-check", Cli.tinyGrammar());
         assertTrue(output.toString(), output.out().startsWith("current:"));
+    }
+
+    //=======================================
+    /**
+     * translate uses Frontier model LLM by default once it is authorized: notices at 50%, 75% and 90%
+     * of its token budget, and the local model of --llm at 95%.
+     *
+     * @throws Exception if the mock server or the process cannot be run
+     */
+    @Test public void translateFrontier() throws Exception {
+        Path dir = temp.getRoot().toPath(), home = Cli.authorizedHome(dir.resolve("home"));
+        String input = "John, who is tall, strolls to the shop.\nMary, who is short, strolls to the shop.\n"
+                       + "Bob, who is old, strolls to the shop.\nKim, who is young, strolls to the shop.\n"
+                       + "Ann, who is happy, strolls to the shop.\n";
+        try (Cli.MockFrontier mock = Cli.mockFrontier("0.55,0.8,0.92,0.97", false)) {
+            Cli.Output output = Cli.fork(Map.of("nl2kif.home", home.toString(), "nl2kif.anthropic.url", mock.url()), input,
+                                         "Main", "translate", Cli.sumoGrammar(), "--no-transcript", "--log", dir.resolve("t.log").toString(),
+                                         "--simplify", "always", "--llm", "command:echo Mary walks to a store.");
+            assertEquals(output.toString(), 0, output.exit());
+            String all = output.out() + output.err();
+            assertTrue(all, all.contains("simplifying with Frontier model LLM "));
+            assertTrue(all, all.contains("notice: 50% of Frontier model LLM's token budget"));
+            assertTrue(all, all.contains("notice: 75% of Frontier model LLM's token budget"));
+            assertTrue(all, all.contains("notice: 90% of Frontier model LLM's token budget"));
+            assertTrue(all, all.contains("so the local model is used instead"));
+            assertTrue(all, output.out().contains("simplified: John walks to a store."));   // Frontier model LLM's rewrite
+            assertTrue(all, output.out().contains("simplified: Mary walks to a store."));   // the local model's, after 95%
+        }
+    }
+
+    //=======================================
+    /**
+     * translate --no-frontier uses only the local model, even when Frontier model LLM is authorized; and
+     * without an authorization the local model is used, with a note saying why.
+     *
+     * @throws Exception if the process cannot be run
+     */
+    @Test public void translateNoFrontier() throws Exception {
+        Path dir = temp.getRoot().toPath(), home = Cli.authorizedHome(dir.resolve("home"));
+        String[] args = {"translate", Cli.sumoGrammar(), "--no-transcript", "--log", dir.resolve("t.log").toString(),
+                         "--simplify", "always", "--llm", "command:echo Mary walks to a store.", "Bob, who is old, strolls to the shop."};
+        String[] noFrontier = java.util.Arrays.copyOf(args, args.length + 1);
+        noFrontier[args.length] = "--no-frontier";
+        Cli.Output local = Cli.fork(Map.of("nl2kif.home", home.toString()), "", "Main", noFrontier);
+        assertTrue(local.toString(), local.out().contains("simplified: Mary walks to a store."));
+        assertFalse(local.toString(), local.err().contains("Frontier model LLM"));
+        Cli.Output unauthorized = Cli.fork("", "Main", args);
+        assertTrue(unauthorized.toString(), unauthorized.err().contains("note: FrontierLlm is not used because it is not authorized"));
+        assertTrue(unauthorized.toString(), unauthorized.out().contains("simplified: Mary walks to a store."));
     }
 }

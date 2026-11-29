@@ -35,6 +35,7 @@ public class LlmClientTest {
     @Test public void describe() {
         assertEquals("Ollama qwen at http://localhost:11434\n", Cli.run(LlmClient::main, "-d", "ollama:qwen").out());
         assertTrue(Cli.run(LlmClient::main, "-d", "command:echo hi").out().startsWith("command echo hi"));
+        assertTrue(Cli.run(LlmClient::main, "-d", "frontier:test-model").out().startsWith("Frontier model LLM test-model (API"));
     }
 
     //=======================================
@@ -42,6 +43,20 @@ public class LlmClientTest {
     @Test public void chat() {
         Cli.Output output = Cli.run(LlmClient::main, "-c", "command:echo hello there", "Say hello");
         assertEquals(output.toString(), "hello there\n", output.out());
+    }
+
+    //=======================================
+    /**
+     * -c with a frontier: specification sends the message to Frontier model LLM (the mock of the provider's API).
+     *
+     * @throws Exception if the mock server cannot be run
+     */
+    @Test public void chatFrontier() throws Exception {
+        Path home = Cli.authorizedHome(temp.newFolder("home").toPath());
+        try (Cli.MockFrontier mock = Cli.mockFrontier("0.1", false)) {
+            Cli.Output output = Cli.runAt(home, mock.url(), "", LlmClient::main, "-c", "frontier:test-model", "Simplify this.");
+            assertEquals(output.toString(), "John walks to a store.\n", output.out());
+        }
     }
 
     //=======================================

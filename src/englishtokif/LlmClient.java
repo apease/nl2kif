@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit;
  *       http://localhost:8080), its /v1/chat/completions;</li>
  *   <li>{@code command:CMD}: a program run once per request, given the whole conversation as
  *       plain text on standard input, whose standard output is the reply (for example
- *       {@code command:llama-cli -m model.gguf -no-cnv --temp 0 -f /dev/stdin}).</li>
+ *       {@code command:llama-cli -m model.gguf -no-cnv --temp 0 -f /dev/stdin});</li>
+ *   <li>{@code frontier:MODEL}: the Frontier model LLM, through the provider's Messages API,
+ *       with the user's authorization (see {@link Frontier}).</li>
  * </ul>
  * Requests use temperature 0, so that the same sentence is simplified the same way.
  *
@@ -54,7 +56,8 @@ public interface LlmClient {
     //=======================================
     /**
      * Make a client from a specification such as {@code ollama:llama3.1:8b},
-     * {@code openai:qwen2.5-7b-instruct} or {@code command:...}.
+     * {@code openai:qwen2.5-7b-instruct}, {@code command:...} or {@code frontier:MODEL}
+     * (the Frontier model LLM, through the provider's API: see {@link Frontier}).
      *
      * @param spec the specification
      * @param url the server's address, overriding the default (null: the default)
@@ -75,8 +78,9 @@ public interface LlmClient {
                 if (rest.isBlank()) throw new IllegalArgumentException("command: needs a command line");
                 yield new Command(rest, timeout);
             }
+            case "frontier", "claude" -> new Frontier.FrontierLlm(rest, url, timeout, null);
             default -> throw new IllegalArgumentException(
-                "unknown LLM kind \"" + kind + "\": use ollama:MODEL, openai:MODEL or command:CMD");
+                "unknown LLM kind \"" + kind + "\": use ollama:MODEL, openai:MODEL, command:CMD or frontier:MODEL");
         };
     }
 
@@ -335,7 +339,7 @@ public interface LlmClient {
         System.out.println("  options (with a leading '-'):");
         System.out.println("  h - show this help screen");
         System.out.println("  d <spec> - describe the client a specification gives");
-        System.out.println("      (ollama:MODEL, openai:MODEL or command:CMD)");
+        System.out.println("      (ollama:MODEL, openai:MODEL, command:CMD or frontier:MODEL)");
         System.out.println("  c <spec> \"<message>\" - send one user message and print the reply");
         System.out.println("  s \"<text>\" - print the text without a <think>...</think> section");
     }
