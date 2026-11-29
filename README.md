@@ -460,6 +460,36 @@ nl2kif> John is a woman.
 
 The statements stay in the sigma-rs database between sessions, until retracted. Chat mode needs sigma-rs with SUMO loaded; `./start.sh --chat` sets that up. `tools/mock_sigma.py` (a toy stand-in for `sumo` with a tiny prover) lets you try the conversation without it: `chat sumo.grammar --sigma tools/mock_sigma.py --sigma-db /tmp/mockdb`.
 
+### Family relations
+
+Kinship nouns (mother, father, parent, son, daughter, brother, sister, sibling, uncle, aunt, niece, nephew, grandfather, grandmother, grandparent, husband, wife, spouse) are read as the SUMO relations they name. Those take the child (or the other relative) first: `(mother ?CHILD ?MOTHER)`.
+
+| Sentence | Read as | Translation |
+|---|---|---|
+| Mary is the mother of John. | (data/extra-formats.kif adds "the" to "%2 is a mother of %1") | `(mother ?JOHN ?MARY)` |
+| Mary is John's mother. / John's mother is Mary. | Mary is the mother of John. | `(mother ?JOHN ?MARY)` |
+| Mary is my mother. | Mary is the mother of me. | `(mother ?I ?MARY)` |
+| Mary is a mother. | Mary is the mother of someone. | `(mother ?H ?MARY)`, not `(instance ?MARY BiologicalAttribute)` |
+
+- **Other nouns:** "X is Y's N" is tried as "X is the N of Y" for any noun. It is kept only when it translates without inventing a term.
+- **Other wordings:** grandfather, grandmother and uncle also get an "X is the N of Y" wording.
+
+### Appositions
+
+An apposition is a short noun phrase between commas after a name or noun phrase, or after a comma at the end of the sentence. It is read as a copula about that phrase, and the two formulas are joined on its variable:
+
+```
+John, a carpenter, fixed the table quickly.
+  = "John fixed the table quickly." + "John is a carpenter."
+=> (exists (?JOHN ?T ?F) (and (instance ?JOHN Human) (instance ?T Table) (instance ?F Repairing) (names "John" ?JOHN)
+     (agent ?F ?JOHN) (patient ?F ?T) (manner ?F Quick) (attribute ?JOHN Carpenter)))
+```
+
+- **What counts as one:** the apposition must begin with a determiner (a, an, the, my, his, ...) or contain a possessive. Relative clauses ("John, who is ..."), lists ("John, Mary, and Bill") and fronted phrases ("After dinner, ...") are not appositions.
+- **Possessives:** a possessive is read as "the N of X". "Mark, the professor's son, is a student." gives `(son ?MARK ?P) (attribute ?P Professor)`, and "my brother" gives "the brother of me".
+- **When it fails:** if either part has no translation, the sentence fails, and with `--llm` the LLM's rewrite is the backup. The prompt (data/simplify-prompt.txt) asks it to say an apposition it cannot keep as a sentence of its own, "X is NP.".
+- **Weak spot:** a copula such as "Paris is the capital of France" still falls through to SUMO's general `shape` template ("%1 is %2"), and so does the apposition built from it.
+
 ### Adverbs of frequency: Likely and Unlikely
 
 An adverb of frequency says how likely the event is, not how it is done. It is read as SUMO's `modalAttribute` with a `ProbabilityAttribute`, never as `manner`:
@@ -509,6 +539,7 @@ nl2kif> He bought bread.
   - **SUMO's types and relation constraints.** Each candidate is put in the pronoun's place ("It barked." becomes "The dog barked.") and the sentence is parsed again. The grammar's types, the ProcessTypes rows and the relations' argument types then decide: Barking needs a canine, Eating needs food. The reading must keep the candidate's class ("John ate the dog" must not read the dog as a hot dog). A possessive is checked against the argument types of the relations its variable fills.
   - **Tense, recency and salience.** A referent of a recent sentence, one in the same tense, and a subject rank higher.
   - **Distinct referents:** two different pronouns in one clause refer to different things ("She fed it."), unless one is reflexive.
+- **Definite descriptions:** "the professor" refers to a named referent that an earlier sentence described with `(attribute ?X Professor)` or an instance of that class ("John is a professor.", "John, a carpenter, ..."). It is rewritten to the name: "Mark, the professor's son, is a student." is read as "Mark, John's son, is a student.". When "the table" repeats an unnamed referent's noun, it is the same referent ("mentioned again"), not a new one. What a later sentence says about a referent (an apposition, "X is a Y") is added to its conditions.
 - **Printed:** the DRS each resolution used, and the candidates that were possible but less likely.
 - **Translation:** the rewritten sentence carries the referent's identifying conditions, `(instance ?JOHN Human) (names "John" ?JOHN)`. A possessive's variable is replaced with them. Questions are resolved too: "Where did he go?" becomes "Where did John go?".
 - **Commands:** `/drs` shows the discourse; `/forget` clears it along with the statements. The discourse belongs to one chat session.

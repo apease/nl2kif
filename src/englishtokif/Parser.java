@@ -306,6 +306,21 @@ public class Parser {
 
     /** All readings of a sentence, best first. Empty if nothing fits. */
     public List<Result> parse(String sentence) {
+        if (innerDepth == 0 && !inApposition) {
+            List<Result> ap = appositionReadings(sentence);
+            if (!ap.isEmpty()) return ap;
+        }
+        if (innerDepth == 0 && !inKinship) {
+            String k = kinshipRewrite(sentence);
+            if (k != null) {
+                inKinship = true;
+                try {
+                    List<Result> rs = new ArrayList<>();
+                    for (Result r : parse(k)) if (Simplifier.invented(r).isEmpty()) rs.add(r);
+                    if (!rs.isEmpty()) return rs;
+                } finally { inKinship = false; }
+            }
+        }
         List<Result> out = parse0(sentence);
         if (innerDepth == 0) {
             // "John quickly throws the ball": the adverb also read after its clause
@@ -368,6 +383,14 @@ public class Parser {
     /** The singular forms of a word ("dogs" -> "dog"). */
     public List<String> singularsOf(String w) { return singulars(w.toLowerCase()); }
 
+    /** Is the word a form of a verb ("ate", "fixes")? */
+    public boolean isVerbForm(String w) {
+        String x = w.toLowerCase();
+        if (BE_FORMS.contains(x)) return true;
+        for (String lemma : verbLemmas(x)) if (!grammar.wordNetSenses('v', lemma).isEmpty()) return true;
+        return false;
+    }
+
     public boolean isLexiconTerm(String sym) {
         return false;      // the project's terms are declared in data/*.kif, which sigma-rs is given too
     }
@@ -414,6 +437,221 @@ public class Parser {
         List<Result> out = new ArrayList<>(all.values());
         out.sort(Comparator.comparingDouble((Result r) -> -r.score).thenComparing(r -> r.kif));
         return out.size() > maxResults ? out.subList(0, maxResults) : out;
+    }
+
+    // ------------------------------------------------------------------ kinship nouns
+
+    private boolean inKinship;
+    /** Nouns of family relations, each a SUMO relation of the same name with an "X is the N of Y" template. */
+    static final Set<String> KINSHIP = Set.of("mother", "father", "parent", "son", "daughter", "brother", "sister",
+        "sibling", "uncle", "aunt", "niece", "nephew", "grandfather", "grandmother", "grandparent", "husband", "wife", "spouse");
+
+    /**
+     * Kinship nouns as the relations they name:
+     * "Mary is John's mother." and "John's mother is Mary." -> "Mary is the mother of John.";
+     * "Mary is a mother." -> "Mary is the mother of someone." (not an instance of BiologicalAttribute).
+     * Null if the sentence is none of these.
+     */
+    private String kinshipRewrite(String sentence) {
+        String x = sentence.strip().replaceAll("[.!]$", "");
+        String be = "(is|was|are|were|will be)";
+        Matcher m = Pattern.compile("^(.+?) " + be + " (.+?)(?:'s|s') (\\w+)$").matcher(x);
+        if (m.matches() && !m.group(3).contains(" of "))            // any noun: "Mary is John's friend" too
+            return m.group(1) + " " + m.group(2) + " the " + m.group(4).toLowerCase() + " of " + ownerPhrase(m.group(3)) + ".";
+        m = Pattern.compile("^(.+?)(?:'s|s') (\\w+) " + be + " (.+)$").matcher(x);
+        if (m.matches() && m.group(1).split(" ").length <= 3)       // "John's mother is Mary.", "The professor's son is Mark."
+            return capitalize(m.group(4)) + " " + m.group(3) + " the " + m.group(2).toLowerCase() + " of " + ownerPhrase(m.group(1)) + ".";
+        m = Pattern.compile("(?i)^(.+?) " + be + " (my|your|our|his|her|their) (\\w+)$").matcher(x);   // "Mary is my mother."
+        if (m.matches() && KINSHIP.contains(m.group(4).toLowerCase()))
+            return m.group(1) + " " + m.group(2) + " the " + m.group(4).toLowerCase() + " of "
+                   + Map.of("my", "me", "your", "you", "our", "us", "his", "him", "her", "her", "their", "them").get(m.group(3).toLowerCase()) + ".";
+        m = Pattern.compile("(?i)^(.+?) " + be + " (?:a|an) (\\w+)$").matcher(x);
+        if (m.matches() && KINSHIP.contains(m.group(3).toLowerCase()))
+            return m.group(1) + " " + m.group(2) + " the " + m.group(3).toLowerCase() + " of someone.";
+        return null;
+    }
+
+    private static String ownerPhrase(String owner) {
+        String o = owner.strip();
+        if (o.matches("(?i)(the|a|an) .*")) return o.substring(0, 1).toLowerCase() + o.substring(1);
+        return o;
+    }
+
+    // ------------------------------------------------------------------ appositions
+
+    private boolean inApposition;
+    private static final Set<String> APPOSITION_STARTS = Set.of("a", "an", "the", "my", "your", "his", "her", "its", "our", "their");
+    private static final Set<String> NOT_IN_APPOSITION = Set.of("who", "whom", "whose", "which", "that", "is", "are", "was", "were",
+        "and", "or", "but", "when", "where", "while", "if", "because", "although", "though", "since", "after", "before");
+
+    /**
+     * "John, a carpenter, fixed the table quickly.": an apposition NP2 after
+     * NP1, between commas (or a comma and the end). The sentence without it
+     * ("John fixed the table quickly.") and the copula "NP1 is NP2." ("John is
+     * a carpenter.") are translated, and their formulas joined with NP1's
+     * variable shared: ... (attribute ?JOHN Carpenter) ... A possessive NP2 is
+     * read as "the N of X" ("the professor's son": the son of the professor).
+     * Empty if there is no apposition, or either part has no translation (the
+     * LLM's simplification is then the backup).
+     */
+    private List<Result> appositionReadings(String sentence) {
+        List<String> t = Tokenizer.tokenize(sentence);
+        String end = sentence.strip().matches(".*[.!]$") ? sentence.strip().substring(sentence.strip().length() - 1) : ".";
+        if (sentence.strip().endsWith("?")) return List.of();
+        int i = t.indexOf(",");
+        if (i < 1) return List.of();
+        int j = i + 1;
+        while (j < t.size() && !t.get(j).equals(",")) j++;
+        List<String> np2 = t.subList(i + 1, j);
+        if (np2.isEmpty() || np2.size() > 7) return List.of();
+        boolean poss = false;
+        for (String w : np2) {
+            if (NOT_IN_APPOSITION.contains(w.toLowerCase())) return List.of();
+            if (w.endsWith("'s") || w.endsWith("s'")) poss = true;
+        }
+        if (!APPOSITION_STARTS.contains(np2.get(0).toLowerCase()) && !poss) return List.of();
+        if (j < t.size() - 1 && Set.of("and", "or").contains(t.get(j + 1).toLowerCase())) return List.of();   // a list
+        if (j == t.size() - 1) return List.of();
+        // NP1: the name, or the noun phrase from its determiner, just before the comma
+        List<Integer> starts = new ArrayList<>();
+        if (Character.isUpperCase(t.get(i - 1).charAt(0)) && !DETERMINERS.contains(t.get(i - 1).toLowerCase())) {
+            int st = i - 1;
+            while (st > 0 && Character.isUpperCase(t.get(st - 1).charAt(0)) && !DETERMINERS.contains(t.get(st - 1).toLowerCase())) st--;
+            for (int k = st; k < i; k++) starts.add(k);
+        } else {
+            for (int k = i - 1; k >= Math.max(0, i - 5); k--)
+                if (APPOSITION_STARTS.contains(t.get(k).toLowerCase())) { starts.add(k); break; }
+        }
+        if (starts.isEmpty()) return List.of();
+        List<String> main = new ArrayList<>(t.subList(0, i));
+        if (j < t.size()) main.addAll(t.subList(j + 1, t.size()));
+        if (main.size() < 2 || FREQUENCY.containsKey(t.get(0).toLowerCase())) return List.of();   // "Usually, the dog barks."
+        String mainSentence = join(main) + end;
+        // the copula: "the professor's son" -> "the son of the professor"
+        String np2Text = join(np2);
+        Matcher pm = Pattern.compile("^(.*?)(?:'s|s') (.+)$").matcher(np2Text);
+        if (pm.matches()) {
+            String owner = pm.group(1);
+            if (owner.endsWith("s") && np2Text.contains(owner + "' ")) owner = owner;      // "the boys' mother"
+            String ownerText = owner.matches("(?i)(the|a|an) .*") ? owner.substring(0, 1).toLowerCase() + owner.substring(1) : owner;
+            String poss2 = Map.of("my", "me", "your", "you", "his", "him", "her", "her", "its", "it", "our", "us", "their", "them")
+                              .get(ownerText.toLowerCase());
+            np2Text = "the " + pm.group(2) + " of " + (poss2 != null ? poss2 : ownerText);
+        }
+        Matcher mine = Pattern.compile("(?i)^(my|your|our) (.+)$").matcher(np2Text);       // "my brother": the brother of me
+        if (mine.matches())
+            np2Text = "the " + mine.group(2) + " of " + Map.of("my", "me", "your", "you", "our", "us").get(mine.group(1).toLowerCase());
+        inApposition = true;
+        try {
+            List<Result> mains = parse(mainSentence);
+            if (mains.isEmpty()) return List.of();
+            for (int st : starts) {
+                List<String> np1 = t.subList(st, i);
+                String np1Text = join(np1);
+                String cop = capitalize(np1Text) + " is " + np2Text + ".";
+                List<Result> cops = parse(cop);
+                if (cops.isEmpty()) continue;
+                List<Result> out = new ArrayList<>();
+                for (Result m : mains.subList(0, Math.min(3, mains.size())))
+                    for (Result c : cops.subList(0, Math.min(2, cops.size()))) {
+                        Result r = joinApposition(m, c, np1);
+                        if (r != null) out.add(r);
+                    }
+                if (out.isEmpty()) continue;
+                Map<String, Result> all = new LinkedHashMap<>();
+                for (Result r : out) all.merge(r.kif, r, (a, b) -> a.score >= b.score ? a : b);
+                out = new ArrayList<>(all.values());
+                out.sort(Comparator.comparingDouble((Result r) -> -r.score).thenComparing(r -> r.kif));
+                return out.size() > maxResults ? out.subList(0, maxResults) : out;
+            }
+            return List.of();
+        } finally {
+            inApposition = false;
+        }
+    }
+
+    private static String join(List<String> words) {
+        return String.join(" ", words).replaceAll(" ([.,;!?])", "$1");
+    }
+
+    /** The variable (or constant) NP1 is in a translation: by its name, its constant, or its head noun. */
+    private String subjectIn(Result r, List<String> np1) {
+        String text = String.join(" ", np1);
+        Matcher m = Pattern.compile("\\(names \"" + Pattern.quote(text) + "\" (\\?[\\w-]+)\\)").matcher(r.kif);
+        if (m.find()) return m.group(1);
+        String head = np1.get(np1.size() - 1).toLowerCase();
+        if (r.heads != null)
+            for (Map.Entry<String, String> e : r.heads.entrySet())
+                if (e.getValue() != null && (e.getValue().equalsIgnoreCase(head) || singularsOf(head).contains(e.getValue().toLowerCase())))
+                    return e.getKey();
+        if (Character.isUpperCase(text.charAt(0))) {           // a SUMO constant: Scotland
+            for (Object a : flatAtoms(KifCompare.parse(r.kif)))
+                if (a instanceof List<?> l) for (Object x : l)
+                    if (x instanceof String sx && !sx.startsWith("?") && !sx.startsWith("\"")
+                        && (sx.equalsIgnoreCase(text.replace(" ", "")) || grammar.lookupTerm(Tokenizer.key(Tokenizer.tokenizeLower(text))).contains(sx)))
+                        return sx;
+        }
+        return null;
+    }
+
+    private static List<Object> flatAtoms(Object t) {
+        List<Object> out = new ArrayList<>();
+        if (t instanceof List<?> l && !l.isEmpty() && l.get(0) instanceof String h) {
+            if (h.equals("and")) { for (Object x : l.subList(1, l.size())) out.addAll(flatAtoms(x)); return out; }
+            if (h.equals("exists") && l.size() == 3) return flatAtoms(l.get(2));
+        }
+        out.add(t);
+        return out;
+    }
+
+    private static List<String> varsOf(Object t) {
+        List<String> out = new ArrayList<>();
+        if (t instanceof List<?> l && l.size() == 3 && "exists".equals(l.get(0)) && l.get(1) instanceof List<?> vs)
+            for (Object v : vs) out.add((String) v);
+        return out;
+    }
+
+    private static Object renameVars(Object t, Map<String, String> ren) {
+        if (t instanceof String s) return ren.getOrDefault(s, s);
+        List<Object> out = new ArrayList<>();
+        for (Object x : (List<?>) t) out.add(renameVars(x, ren));
+        return out;
+    }
+
+    /** The two formulas as one, NP1's variable shared; null if NP1 is not found in both. */
+    private Result joinApposition(Result main, Result cop, List<String> np1) {
+        String a = subjectIn(main, np1), b = subjectIn(cop, np1);
+        if (a == null || b == null || a.startsWith("?") != b.startsWith("?")) return null;
+        Object mt, ct;
+        try { mt = KifCompare.parse(main.kif); ct = KifCompare.parse(cop.kif); } catch (RuntimeException e) { return null; }
+        List<String> mv = varsOf(mt), cv = varsOf(ct);
+        if (a.startsWith("?") && !mv.contains(a)) return null;              // not at the top: inside a negation, say
+        if (b.startsWith("?") && !cv.contains(b)) return null;
+        Map<String, String> ren = new HashMap<>();
+        ren.put(b, a);
+        Set<String> used = new HashSet<>(mv);
+        Matcher vm = Pattern.compile("\\?[\\w-]+").matcher(main.kif);
+        while (vm.find()) used.add(vm.group());
+        for (String v : cv) {
+            if (v.equals(b)) continue;
+            String nv = v;
+            for (int k = 2; used.contains(nv); k++) nv = v + k;
+            used.add(nv);
+            ren.put(v, nv);
+        }
+        List<String> vars = new ArrayList<>(mv);
+        for (String v : cv) if (!v.equals(b)) vars.add(ren.get(v));
+        LinkedHashSet<String> conj = new LinkedHashSet<>();
+        for (Object x : flatAtoms(mt)) conj.add(KifCompare.str(x));
+        for (Object x : flatAtoms(renameVars(ct, ren))) conj.add(KifCompare.str(x));
+        String body = conj.size() == 1 ? conj.iterator().next() : "(and " + String.join(" ", conj) + ")";
+        String kif = vars.isEmpty() ? body : "(exists (" + String.join(" ", vars) + ") " + body + ")";
+        List<String> unknown = new ArrayList<>(main.unknownTerms);
+        unknown.addAll(cop.unknownTerms);
+        Map<String, String> heads = new HashMap<>();
+        if (cop.heads != null) for (Map.Entry<String, String> e : cop.heads.entrySet()) heads.put(ren.getOrDefault(e.getKey(), e.getKey()), e.getValue());
+        if (main.heads != null) heads.putAll(main.heads);
+        return new Result(kif, main.score + cop.score / 2, dedupe(unknown)).withHeads(heads);
     }
 
     // ------------------------------------------------------------------ adverbs of frequency
@@ -466,6 +704,7 @@ public class Parser {
             && (at == rt.size() || Set.of(".", "!").contains(rt.get(at)))) rt.remove(at - 1);   // "..., usually."
         if (!rt.isEmpty() && at == 0) rt.set(0, capitalize(rt.get(0)));
         String plain = String.join(" ", rt).replaceAll(" ([.,;!?])", "$1");
+        if (rt.size() < 2) return List.of();
         // the subject is what comes before the first verb
         List<String[]> pairs = Tokenizer.normalize(Tokenizer.tokenize(plain));
         int n = pairs.size();
@@ -2867,6 +3106,14 @@ public class Parser {
         List<Object[]> out = new ArrayList<>();
         for (String lemma : verbLemmas(low[v])) {
             List<Grammar.WnSense> senses = new ArrayList<>(grammar.wordNetSenses('v', lemma));
+            if (!senses.isEmpty())                          // a preferred process that WordNet does not list for the verb
+                for (String sym : grammar.lookupTerm(lemma)) {
+                    double pr = grammar.prior(lemma, sym);
+                    if (pr <= 1 || !tax.isClass(sym) || !tax.isSubclass(sym, "Process")) continue;
+                    boolean listed = false;
+                    for (Grammar.WnSense ws : senses) listed |= ws.term().equals(sym);
+                    if (!listed) senses.add(new Grammar.WnSense(sym, '=', pr));
+                }
             senses.sort(Comparator.comparingDouble((Grammar.WnSense w) -> -w.prior()));
             int used = 0;
             for (Grammar.WnSense ws : senses) {
@@ -2879,6 +3126,8 @@ public class Parser {
                 if (++used > 4) break;
                 if (process && namedAfter(t, lemma) && ws.prior() < 0.9)
                     ws = new Grammar.WnSense(t, ws.mark(), 0.9, ws.frames());
+                double preferred = grammar.prior(lemma, t);        // data/word-preferences.csv: "fix" -> Repairing
+                if (preferred > ws.prior() && preferred > 1) ws = new Grammar.WnSense(t, ws.mark(), preferred, ws.frames());
                 out.add(new Object[]{ws, v, "WordNet sense of \"" + lemma + "\""});
             }
         }

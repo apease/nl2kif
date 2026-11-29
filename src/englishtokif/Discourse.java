@@ -176,6 +176,32 @@ final class Discourse {
         for (int i = 0; i < words.length; i++) {
             String w = words[i].replaceAll("[.,;:!?]+$", "");
             String punct = words[i].substring(w.length());
+            // "the professor": a named referent described so before ("John is a professor.")
+            if (w.equalsIgnoreCase("the") && punct.isEmpty() && i + 1 < words.length) {
+                String nw = words[i + 1], noun = nw.replaceAll("[.,;:!?]+$", ""), tail = nw.substring(noun.length()), poss = "";
+                if (noun.endsWith("'s")) { poss = "'s"; noun = noun.substring(0, noun.length() - 2); }
+                String after = i + 2 < words.length ? words[i + 2].replaceAll("[.,;:!?]+$", "") : "";
+                boolean nounEnds = i + 2 >= words.length || !tail.isEmpty() || !poss.isEmpty()
+                                   || parser.isVerbForm(after) || !isNounAhead(after, parser);
+                Referent r = nounEnds ? describedBy(noun.toLowerCase(), parser) : null;
+                if (r == null && nounEnds) {               // "the table" again: the same referent, said the same way
+                    Referent same = sameHead(noun.toLowerCase(), parser);
+                    if (same != null) {
+                        changed = true;
+                        done.add(new Resolution("the " + noun, same, boxOf(same), List.of(), false));
+                        i++;
+                        continue;
+                    }
+                }
+                if (r != null) {
+                    words[i] = (i == 0 ? capitalize(r.phrase()) : r.phrase()) + poss + tail;
+                    words[i + 1] = "";
+                    changed = true;
+                    done.add(new Resolution("the " + noun, r, boxOf(r), List.of(), false));
+                    i++;
+                    continue;
+                }
+            }
             String kind = PRONOUN_KIND.get(w.toLowerCase());
             if (kind == null) continue;
             if (w.equalsIgnoreCase("it") && i + 1 < words.length && words[i + 1].matches("(?i)is|was|'s") && i == 0
@@ -219,8 +245,49 @@ final class Discourse {
             changed = true;
             done.add(new Resolution(w, best, boxOf(best), rivals, possessive));
         }
-        return changed ? new Rewrite(String.join(" ", words), done) : null;
+        if (!changed) return null;
+        StringBuilder out = new StringBuilder();
+        for (String w : words) if (!w.isEmpty()) out.append(out.length() == 0 ? "" : " ").append(w);
+        return new Rewrite(out.toString(), done);
     }
+
+    /** The most recent unnamed singular referent introduced by this noun ("the table" after "a table"). */
+    private Referent sameHead(String noun, Parser parser) {
+        Set<String> forms = new HashSet<>(List.of(noun));
+        for (int b = boxes.size() - 1; b >= 0; b--)
+            for (Referent r : boxes.get(b).referents())
+                if (r.name == null && r.constantName == null && !r.plural && r.head != null && forms.contains(r.head.toLowerCase()))
+                    return r;
+        return null;
+    }
+
+    /**
+     * The most recent named referent (or SUMO constant) that a noun describes:
+     * one with (attribute ?X T) or (instance ?X T) for a SUMO term T of the
+     * noun, other than its own most general class. "the professor" after
+     * "John is a professor." is John. Null if there is none.
+     */
+    private Referent describedBy(String noun, Parser parser) {
+        Set<String> terms = new HashSet<>();
+        List<String> forms = new ArrayList<>(List.of(noun));
+        forms.addAll(parser.singularsOf(noun));
+        for (String f : forms) {
+            for (Grammar.WnSense ws : parser.grammar().wordNetSenses('n', f)) terms.add(ws.term());
+            terms.addAll(parser.grammar().lookupTerm(f));
+        }
+        terms.removeAll(Set.of("Human", "Object", "Entity", "Physical", "Agent", "CognitiveAgent", "Animal", "Organism"));
+        if (terms.isEmpty()) return null;
+        for (int b = boxes.size() - 1; b >= 0; b--)
+            for (Referent r : boxes.get(b).referents()) {
+                if (r.name == null && r.constantName == null) continue;
+                for (String c : r.conditions)
+                    for (String t : terms)
+                        if (c.equals("(attribute " + r.var + " " + t + ")") || (c.equals("(instance " + r.var + " " + t + ")") && !t.equals(r.cls)))
+                            return r;
+            }
+        return null;
+    }
+
 
     /**
      * A translation with each possessive's variable (?HE in (possesses ?HE ?C))
@@ -414,7 +481,14 @@ final class Discourse {
             String asWritten = head;
             if (head != null && plural) head = singular(head, parser);
             Referent known = earlier(name, cls, head, resolved);
-            if (known != null) { known.lastMention = sentence; mentioned.add(known); refs.add(known); continue; }
+            if (known != null) {
+                known.lastMention = sentence;
+                for (String c : own) {                 // what this sentence adds: "John is a professor."
+                    String k = known.var.equals(x) ? c : c.replaceAll(Pattern.quote(x) + "(?![\\w-])", Matcher.quoteReplacement(known.var));
+                    if (!known.conditions.contains(k)) known.conditions.add(k);
+                }
+                mentioned.add(known); refs.add(known); continue;
+            }
             Referent nr = new Referent("x" + nextLabel++, x, cls, name, head, gender, plural, subject, own, sentence);
             if (plural) nr.pluralHead = asWritten;
             if (!x.startsWith("?") && name == null) {             // a SUMO constant: its English, as written

@@ -1,5 +1,5 @@
 SUMO-GRAMMAR	1
-# English -> SUO-KIF state transition grammar: 11428 states, 1821 templates, 162286 term phrases, 58116 taxonomy terms
+# English -> SUO-KIF state transition grammar: 11470 states, 1828 templates, 162286 term phrases, 58116 taxonomy terms
 KBOPTION	development	false
 KBOPTION	sumodir	/home/apease/.nl2kif/sumo
 KBFILE	sumo	Anatomy.kif	f4746ca7
@@ -75,7 +75,7 @@ KBFILE	sumo	naics.kif	c6d6a6bb
 KBFILE	sumo	nlg_supplement_formats.kif	3fa1f8a8
 KBFILE	sumo	pictureList-ImageNet.kif	1c1dac7e
 KBFILE	sumo	pictureList.kif	8ce7b513
-KBFILE	project	data/extra-formats.kif	5f81e637
+KBFILE	project	data/extra-formats.kif	f27f6c79
 KBFILE	project	data/extra-terms.kif	c109161c
 KBFILE	project	data/tense.kif	92a7082d
 KBFILE	project	data/example.kif	4b2bc275
@@ -1899,6 +1899,13 @@ TEMPLATE	EnglishLanguage	hinders	%1 %n{doesn't} &%hinder%p{s} %2
 TEMPLATE	EnglishLanguage	hindersSubclass	%1 %n{doesn't} &%hinder%p{s} %2
 TEMPLATE	EnglishLanguage	inhibits	%1 %n{doesn't} &%inhibit%p{s} %2
 TEMPLATE	EnglishLanguage	prohibits	%1 %n{doesn't} &%prohibit%p{s} %2
+TEMPLATE	EnglishLanguage	mother	%2 is %n the &%mother of %1
+TEMPLATE	EnglishLanguage	father	%2 is %n the &%father of %1
+TEMPLATE	EnglishLanguage	parent	%2 is %n the &%parent of %1
+TEMPLATE	EnglishLanguage	grandparent	%2 is %n the &%grandparent of %1
+TEMPLATE	EnglishLanguage	grandfather	%2 is %n the &%grandfather of %1
+TEMPLATE	EnglishLanguage	grandmother	%2 is %n the &%grandmother of %1
+TEMPLATE	EnglishLanguage	uncle	%1 is %n the &%uncle of %2
 TEMPLATE	EnglishLanguage	part	%1 is %n a &%part of %2
 STATE	0
 STATE	1
@@ -13328,6 +13335,48 @@ STATE	11424
 STATE	11425
 STATE	11426
 STATE	11427
+STATE	11428
+STATE	11429
+STATE	11430
+STATE	11431
+STATE	11432
+STATE	11433
+STATE	11434
+STATE	11435
+STATE	11436
+STATE	11437
+STATE	11438
+STATE	11439
+STATE	11440
+STATE	11441
+STATE	11442
+STATE	11443
+STATE	11444
+STATE	11445
+STATE	11446
+STATE	11447
+STATE	11448
+STATE	11449
+STATE	11450
+STATE	11451
+STATE	11452
+STATE	11453
+STATE	11454
+STATE	11455
+STATE	11456
+STATE	11457
+STATE	11458
+STATE	11459
+STATE	11460
+STATE	11461
+STATE	11462
+STATE	11463
+STATE	11464
+STATE	11465
+STATE	11466
+STATE	11467
+STATE	11468
+STATE	11469
 EDGE	0	1	the
 EDGE	0	13	%2
 EDGE	0	31	%3
@@ -14325,6 +14374,7 @@ EDGE	62	10309	opposite
 EDGE	62	10857	author
 EDGE	62	10863	editor
 EDGE	62	11370	shortened
+EDGE	62	11464	uncle
 EDGE	63	64	of
 EDGE	64	65	%2
 EDGE	66	67	midpoint
@@ -14336,6 +14386,7 @@ EDGE	66	10312	opposite
 EDGE	66	10860	author
 EDGE	66	10866	editor
 EDGE	66	11374	shortened
+EDGE	66	11467	uncle
 EDGE	67	68	of
 EDGE	68	69	%2
 EDGE	70	71	%3
@@ -15052,6 +15103,12 @@ EDGE	432	9144	standard
 EDGE	432	9183	status
 EDGE	432	9189	stepfather
 EDGE	432	9483	list
+EDGE	432	11428	mother
+EDGE	432	11434	father
+EDGE	432	11440	parent
+EDGE	432	11446	grandparent
+EDGE	432	11452	grandfather
+EDGE	432	11458	grandmother
 EDGE	433	434	at
 EDGE	434	435	which
 EDGE	435	436	%1
@@ -15619,6 +15676,12 @@ EDGE	687	1712	account
 EDGE	687	1726	accrued
 EDGE	687	1744	administrative
 EDGE	687	1751	administrator
+EDGE	687	11431	mother
+EDGE	687	11437	father
+EDGE	687	11443	parent
+EDGE	687	11449	grandparent
+EDGE	687	11455	grandfather
+EDGE	687	11461	grandmother
 EDGE	688	689	class
 EDGE	689	690	of
 EDGE	690	691	%1
@@ -24755,6 +24818,34 @@ EDGE	11418	11419	%2
 EDGE	11420	11421	%2
 EDGE	11424	11425	%2
 EDGE	11426	11427	%2
+EDGE	11428	11429	of
+EDGE	11429	11430	%1
+EDGE	11431	11432	of
+EDGE	11432	11433	%1
+EDGE	11434	11435	of
+EDGE	11435	11436	%1
+EDGE	11437	11438	of
+EDGE	11438	11439	%1
+EDGE	11440	11441	of
+EDGE	11441	11442	%1
+EDGE	11443	11444	of
+EDGE	11444	11445	%1
+EDGE	11446	11447	of
+EDGE	11447	11448	%1
+EDGE	11449	11450	of
+EDGE	11450	11451	%1
+EDGE	11452	11453	of
+EDGE	11453	11454	%1
+EDGE	11455	11456	of
+EDGE	11456	11457	%1
+EDGE	11458	11459	of
+EDGE	11459	11460	%1
+EDGE	11461	11462	of
+EDGE	11462	11463	%1
+EDGE	11464	11465	of
+EDGE	11465	11466	%2
+EDGE	11467	11468	of
+EDGE	11468	11469	%2
 ACCEPT	6	muscleOrigin	POS	2	the &%origin of %1 is %2	-
 ACCEPT	12	muscleInsertion	POS	2	the &%insertion point of %1 is %2	-
 ACCEPT	21	constellation	POS	3	%2 %n{doesn't} appear%p{s} as a %3 shape located at %1	-
@@ -27397,6 +27488,20 @@ ACCEPT	11423	preventsSubclass	NEG	2	%1 %n{doesn't} &%prevent%p{s} %2	-
 ACCEPT	11425	hinders	NEG	2	%1 %n{doesn't} &%hinder%p{s} %2	-
 ACCEPT	11425	hindersSubclass	NEG	2	%1 %n{doesn't} &%hinder%p{s} %2	-
 ACCEPT	11427	prohibits	NEG	2	%1 %n{doesn't} &%prohibit%p{s} %2	-
+ACCEPT	11430	mother	POS	2	%2 is %n the &%mother of %1	-
+ACCEPT	11433	mother	NEG	2	%2 is %n the &%mother of %1	-
+ACCEPT	11436	father	POS	2	%2 is %n the &%father of %1	-
+ACCEPT	11439	father	NEG	2	%2 is %n the &%father of %1	-
+ACCEPT	11442	parent	POS	2	%2 is %n the &%parent of %1	-
+ACCEPT	11445	parent	NEG	2	%2 is %n the &%parent of %1	-
+ACCEPT	11448	grandparent	POS	2	%2 is %n the &%grandparent of %1	-
+ACCEPT	11451	grandparent	NEG	2	%2 is %n the &%grandparent of %1	-
+ACCEPT	11454	grandfather	POS	2	%2 is %n the &%grandfather of %1	-
+ACCEPT	11457	grandfather	NEG	2	%2 is %n the &%grandfather of %1	-
+ACCEPT	11460	grandmother	POS	2	%2 is %n the &%grandmother of %1	-
+ACCEPT	11463	grandmother	NEG	2	%2 is %n the &%grandmother of %1	-
+ACCEPT	11466	uncle	POS	2	%1 is %n the &%uncle of %2	-
+ACCEPT	11469	uncle	NEG	2	%1 is %n the &%uncle of %2	-
 TERM	connectedBodyPartTypes	connected body parts	1
 TERM	HeadBone	head bone	1
 TERM	CranialBone	cranial bone	1

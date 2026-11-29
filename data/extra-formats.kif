@@ -29,3 +29,16 @@
 (format EnglishLanguage hindersSubclass "%1 %n{doesn't} &%hinder%p{s} %2")
 (format EnglishLanguage inhibits "%1 %n{doesn't} &%inhibit%p{s} %2")
 (format EnglishLanguage prohibits "%1 %n{doesn't} &%prohibit%p{s} %2")
+
+; Family relations whose english_format.kif template says "a": "%2 is a mother of %1".
+; here: "Mary is the mother of John" -> (mother John Mary): the child first, as in SUMO.
+; ("Mary is John's mother" is read as "Mary is the mother of John".)
+(format EnglishLanguage mother "%2 is %n the &%mother of %1")
+(format EnglishLanguage father "%2 is %n the &%father of %1")
+(format EnglishLanguage parent "%2 is %n the &%parent of %1")
+(format EnglishLanguage grandparent "%2 is %n the &%grandparent of %1")
+; english_format.kif: "the grandfather of %1 is %2"; here: "Bill is the grandfather of John"
+(format EnglishLanguage grandfather "%2 is %n the &%grandfather of %1")
+(format EnglishLanguage grandmother "%2 is %n the &%grandmother of %1")
+; english_format.kif: "the uncle of %2 is %1"; here: "Bill is the uncle of John"
+(format EnglishLanguage uncle "%1 is %n the &%uncle of %2")

@@ -9,3 +9,5 @@ tv,TelevisionSet,1.5
 # "tool" as a hand tool, so "A saw is a tool." -> (subclass Saw HandTool); WordNet's
 # favourite for "tool" is the much more general Device
 tool,HandTool,1.5
+# "fix" a thing is to repair it, before Attaching (fixing a thing in place)
+fix,Repairing,1.5

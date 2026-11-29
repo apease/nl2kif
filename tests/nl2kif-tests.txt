@@ -641,3 +641,58 @@ John hardly ever eats bread.
 # note: the weather: no subject to keep outside
 It is rarely cold.
 => (modalAttribute (exists (?HERE) (and (instance ?HERE Object) (attribute ?HERE ColdTemperature))) Unlikely)
+
+## category: Appositions
+## options: --tense ignore
+# note: the request's example: the apposition is "John is a carpenter.", joined on John's variable. "fix" is Repairing (data/word-preferences.csv)
+John, a carpenter, fixed the table quickly.
+=> (exists (?J ?T ?F) (and (instance ?J Human) (names "John" ?J) (attribute ?J Carpenter) (instance ?F Repairing) (instance ?T Table) (agent ?F ?J) (patient ?F ?T) (manner ?F Quick)))
+# note: a possessive apposition is "the N of X"
+Mark, the professor's son, is a student.
+=> (exists (?MARK ?P) (and (instance ?MARK Human) (names "Mark" ?MARK) (attribute ?MARK Student) (instance ?P Human) (attribute ?P Professor) (son ?MARK ?P)))
+Mark, John's son, is a student.
+=> (exists (?MARK ?JOHN) (and (instance ?MARK Human) (names "Mark" ?MARK) (attribute ?MARK Student) (instance ?JOHN Human) (names "John" ?JOHN) (son ?MARK ?JOHN)))
+# note: "my brother" is "the brother of me"
+John, my brother, owns a car.
+=> (exists (?JOHN ?C ?I) (and (instance ?JOHN Human) (instance ?C Automobile) (names "John" ?JOHN) (possesses ?JOHN ?C) (instance ?I Human) (brother ?JOHN ?I)))
+# note: an apposition at the end of the sentence, on the object
+I met John, a carpenter.
+=> (exists (?I ?JOHN) (and (instance ?I Human) (instance ?JOHN Human) (names "John" ?JOHN) (meetsSpatially ?I ?JOHN) (attribute ?JOHN Carpenter)))
+# note: a noun phrase, not a name, with the apposition
+The man, a doctor, ate bread.
+=> (exists (?M ?B ?A) (and (instance ?M Man) (instance ?B BreadOrBiscuit) (instance ?A Eating) (agent ?A ?M) (patient ?A ?B) (attribute ?M MedicalDoctor)))
+
+## category: Discourse and co-reference (chat mode)
+## options: --tense ignore
+# note: the request's example: "the professor" is John, who was said to be a professor; the apposition then says Mark is his son
+& John is a professor.
+Mark, the professor's son, is a student.
+=> (exists (?M ?J) (and (instance ?J Human) (names "John" ?J) (instance ?M Human) (names "Mark" ?M) (attribute ?M Student) (son ?M ?J)))
+# note: an apposition describes its referent for later sentences: "the carpenter" is John
+& John, a carpenter, fixed the table quickly.
+The carpenter ate bread.
+=> (exists (?JOHN ?B ?A) (and (instance ?JOHN Human) (instance ?B BreadOrBiscuit) (instance ?A Eating) (names "John" ?JOHN) (agent ?A ?JOHN) (patient ?A ?B)))
+
+## category: Family relations
+## options: --tense ignore
+# note: SUMO puts the child first: (mother ?CHILD ?MOTHER). english_format.kif only has "%2 is a mother of %1"; data/extra-formats.kif adds "the"
+Mary is the mother of John.
+=> (exists (?JOHN ?MARY) (and (instance ?JOHN Human) (instance ?MARY Human) (names "John" ?JOHN) (names "Mary" ?MARY) (mother ?JOHN ?MARY)))
+# note: a possessive kinship noun is "the N of X", not a new term John's
+Mary is John's mother.
+=> (exists (?JOHN ?MARY) (and (instance ?JOHN Human) (instance ?MARY Human) (names "John" ?JOHN) (names "Mary" ?MARY) (mother ?JOHN ?MARY)))
+John's mother is Mary.
+=> (exists (?JOHN ?MARY) (and (instance ?JOHN Human) (instance ?MARY Human) (names "John" ?JOHN) (names "Mary" ?MARY) (mother ?JOHN ?MARY)))
+Bill is the father of John.
+=> (exists (?JOHN ?BILL) (and (instance ?JOHN Human) (instance ?BILL Human) (names "John" ?JOHN) (names "Bill" ?BILL) (father ?JOHN ?BILL)))
+Bill is the grandfather of John.
+=> (exists (?JOHN ?BILL) (and (instance ?JOHN Human) (instance ?BILL Human) (names "John" ?JOHN) (names "Bill" ?BILL) (grandfather ?JOHN ?BILL)))
+Bill is the uncle of John.
+=> (exists (?BILL ?JOHN) (and (instance ?BILL Human) (instance ?JOHN Human) (names "Bill" ?BILL) (names "John" ?JOHN) (uncle ?BILL ?JOHN)))
+Mary is the professor's wife.
+=> (exists (?MARY ?P) (and (instance ?MARY Human) (instance ?P Human) (names "Mary" ?MARY) (attribute ?P Professor) (wife ?MARY ?P)))
+Mary is my mother.
+=> (exists (?I ?MARY) (and (instance ?I Human) (instance ?MARY Human) (names "Mary" ?MARY) (mother ?I ?MARY)))
+# note: "a mother" is the mother of someone, not an instance of BiologicalAttribute (an attribute class)
+Mary is a mother.
+=> (exists (?MARY ?H) (and (instance ?MARY Human) (instance ?H Human) (names "Mary" ?MARY) (mother ?H ?MARY)))
