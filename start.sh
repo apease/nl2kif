@@ -466,6 +466,8 @@ setup_frontier() {
     3) FRONTIER_STATE="off: 95% of Frontier model LLM's token budget is used"; return 1 ;;
     4) hint "to authorize Frontier model LLM or give a key: java -cp $BUILD englishtokif.Frontier -a"
        FRONTIER_STATE="off: not authorized, or no API key"; return 1 ;;
+    6) hint "fix the account or key as said above; then ./start.sh uses Frontier model LLM again (nothing else to do)"
+       FRONTIER_STATE="off: the account or API key cannot be used (see above)"; return 1 ;;
     *) hint "check the network and the key (java -cp $BUILD englishtokif.Frontier -p \"Hello\")"
        FRONTIER_STATE="off: the budget query failed"; return 1 ;;
   esac

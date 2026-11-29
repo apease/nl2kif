@@ -120,6 +120,29 @@ public class FrontierTest {
     }
 
     //=======================================
+    /**
+     * -c explains an account with no API credits, and a key that is not valid, with their own
+     * exit status (6), and says the local model is used.
+     *
+     * @throws Exception if the mock server or the process cannot be run
+     */
+    @Test public void checkAccountProblems() throws Exception {
+        Path home = Cli.authorizedHome(temp.newFolder("home").toPath());
+        try (Cli.MockFrontier mock = Cli.mockFrontier("0.1", false, "credit")) {
+            Cli.Output output = Cli.fork(Map.of("nl2kif.home", home.toString(), "nl2kif.anthropic.url", mock.url()), "", "Frontier", "-c");
+            assertEquals(output.toString(), 6, output.exit());
+            assertTrue(output.toString(), output.out().contains("its account has no API credits"));
+            assertTrue(output.toString(), output.out().contains("Plans & Billing"));
+            assertTrue(output.toString(), output.out().endsWith("local\n"));
+        }
+        try (Cli.MockFrontier mock = Cli.mockFrontier("0.1", false, "key")) {
+            Cli.Output output = Cli.fork(Map.of("nl2kif.home", home.toString(), "nl2kif.anthropic.url", mock.url()), "", "Frontier", "-c");
+            assertEquals(output.toString(), 6, output.exit());
+            assertTrue(output.toString(), output.out().contains("the API key is not valid"));
+        }
+    }
+
+    //=======================================
     /** -n prints the notice for a budget: none below 50%, one at 50%, 75% and 90%, the switch at 95%. */
     @Test public void notices() {
         String reset = "2026-11-29T23:00:00Z";

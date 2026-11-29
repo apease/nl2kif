@@ -706,7 +706,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-29.3 (Frontier model LLM, as the default simplifier; update.sh can replace itself)";
+    static final String VERSION = "2026-11-29.4 (Frontier model LLM, as the default simplifier; clearer API errors, such as no credits)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;

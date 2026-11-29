@@ -15,6 +15,8 @@ Environment variables:
   MOCK_FRONTIER_REPLY    the reply's text (default "John walks to a store.")
   MOCK_FRONTIER_UNIFIED  1: send a subscription's unified headers (5-hour window) instead
   MOCK_FRONTIER_LOG      a file to which each request's JSON body is appended, one per line
+  MOCK_FRONTIER_ERROR    credit: answer every request 400, as for an account with no credits;
+                       key: answer 401, as for a key that is not valid
 A request without an x-api-key header is answered 401."""
 import json, os, sys, time
 from datetime import datetime, timedelta, timezone
@@ -24,6 +26,7 @@ USED = [float(x) for x in os.environ.get("MOCK_FRONTIER_USED", "0.1").split(",")
 REPLY = os.environ.get("MOCK_FRONTIER_REPLY", "John walks to a store.")
 UNIFIED = os.environ.get("MOCK_FRONTIER_UNIFIED") == "1"
 LOG = os.environ.get("MOCK_FRONTIER_LOG")
+ERROR = os.environ.get("MOCK_FRONTIER_ERROR", "")
 LIMIT = 100000
 count = 0
 
@@ -68,6 +71,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"type": "error", "error": {"type": "not_found_error", "message": self.path}}, used)
         if not self.headers.get("x-api-key"):
             return self.send_json(401, {"type": "error", "error": {"type": "authentication_error", "message": "no x-api-key"}}, used)
+        if ERROR == "credit":
+            return self.send_json(400, {"type": "error", "error": {"type": "invalid_request_error", "message":
+                "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}, used)
+        if ERROR == "key":
+            return self.send_json(401, {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}, used)
         if used >= 1:
             return self.send_json(429, {"type": "error", "error": {"type": "rate_limit_error", "message": "rate limited"}}, used)
         request = json.loads(body)
