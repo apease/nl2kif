@@ -289,12 +289,15 @@ public interface LlmClient {
             ProcessBuilder builder = windows ? new ProcessBuilder("cmd", "/c", command) : new ProcessBuilder("sh", "-c", command);
             builder.redirectError(ProcessBuilder.Redirect.DISCARD);
             Process proc = builder.start();
-            try (Writer writer = new OutputStreamWriter(proc.getOutputStream(), StandardCharsets.UTF_8)) {
-                writer.write(prompt.toString());
-            }
+            // read the output while the prompt is written, so that neither side waits for the other
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             Thread reader = new Thread(() -> { try { proc.getInputStream().transferTo(out); } catch (IOException ignored) {} });
             reader.start();
+            try (Writer writer = new OutputStreamWriter(proc.getOutputStream(), StandardCharsets.UTF_8)) {
+                writer.write(prompt.toString());
+            } catch (IOException closed) {
+                // the program need not read the prompt (a fixed reply): it may have closed its input
+            }
             try {
                 if (!proc.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                     proc.destroyForcibly();

@@ -1,0 +1,2 @@
+; Candidate alternate wordings, for the AltFormats test.
+(format EnglishLanguage part "%1 is %n one of the parts of %2")

@@ -1,0 +1,9 @@
+# Test problems for the unit tests of TestStatus and Main's status command.
+## category: Small
+my wheel is a part of my car
+=> (part MyWheel MyCar)
+my car is a part of my wheel
+=> (part MyWheel MyCar)
++ My wheel is a part of my car.
+Is my wheel a part of my car?
+?> yes

@@ -1,0 +1,6 @@
+; NL2KIF chat knowledge base: statements made in chat mode, asserted to sigma-rs.
+; Each statement: a comment with its number, time and English, then its SUO-KIF.
+; #1 2026-11-29T10:00:00 "Kim owns a car."
+(exists (?C) (and (instance Kim Human) (names "Kim" Kim) (instance ?C Automobile) (possesses Kim ?C)))
+; #2 2026-11-29T10:01:00 "My wheel is a part of my car."
+(part MyWheel MyCar)

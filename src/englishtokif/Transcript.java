@@ -395,7 +395,8 @@ final class Transcript {
         System.out.println("  h - show this help screen");
         System.out.println("  f - print the default transcript file");
         System.out.println("  r <file> \"<sentence>\" \"<formula>\"... - add an entry with the given readings, not judged");
-        System.out.println("  a <file> \"<sentence>\" \"<formula>\"... - the same, asking at the terminal which are correct");
+        System.out.println("  a <file> \"<sentence>\" \"<formula>\"... - the same, asking which are correct");
+        System.out.println("      (the answers are read from standard input)");
     }
 
     //=======================================
@@ -422,8 +423,8 @@ final class Transcript {
         }
         List<Parser.Result> shown = new ArrayList<>();
         for (int index = 3; index < args.length; index++) shown.add(new Parser.Result(args[index], 0, List.of()));
-        Asker asker = args[0].equals("-a")
-            ? forTerminal(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) : null;
+        Asker asker = args[0].equals("-a")       // the answers come from standard input, typed or not
+            ? new StreamAsker(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), System.out) : null;
         Transcript transcript = new Transcript(Path.of(args[1]), "", asker);
         transcript.record(args[2], null, shown);
         System.out.println(transcript.summary());

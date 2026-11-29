@@ -1035,7 +1035,7 @@ final class Discourse {
             return;
         }
         if (args[0].equals("-p")) {
-            for (int[] pos : pronouns(args[1].split("\\s+"))) System.out.println(pos[0]);
+            for (int[] pos : pronouns(Tokenizer.tokenize(args[1]).toArray(new String[0]))) System.out.println(pos[0]);
             return;
         }
         if (!args[0].equals("-r") || args.length < 4) {

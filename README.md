@@ -1001,6 +1001,34 @@ Readings are scored, and the best comes first.
 - When several relations share one wording (`part`, `temporalPart` and `graphPart` all print "%1 is %n a part of %2"), argument types decide first. On a tie, the relation named by the template's `&%` linked word wins (`&%part` → `part`). The others stay available as alternatives with `-n`.
 - Matching allows agreement variants: "I want" matches the template's "wants", "am"/"are" match "is", and "don't"/"does not" match "doesn't".
 
+## Unit tests: run-tests.sh
+
+Every Java class has a JUnit 4 test class, `test/englishtokif/CLASSTest.java`, with a test
+for each option of the class's command line (for `Main`, each command and the main
+options of `translate`). Run them all with
+
+```
+./run-tests.sh                # all 28 test classes
+./run-tests.sh Parser Main    # only these classes' tests
+```
+
+The script compiles the program and the tests, runs them, prints a line for each test
+(PASS or FAIL, with its time), a table of passes and failures per test class, the details
+of each failure and the totals, and writes the report to `build/test-report.txt`. Its exit
+status is 0 when every test passed. A class of `src/englishtokif` with no test class is
+reported as missing.
+
+The tests need a JDK (17 or later), `python3`, and the project's `sumo.grammar`. JUnit
+(`lib/junit-4.13.2.jar`, `lib/hamcrest-core-1.3.jar`) comes with the project, and is
+downloaded from Maven Central if it is missing. No sigma-rs, Vampire or language model is
+needed: the tests use the mock programs in `tools/`, and a model is a command that prints a
+fixed reply (`--llm "command:echo John walks to a store."`). The fixtures are in
+`test/data`: a tiny knowledge base (`tiny.kif`), a few WordNet mapping lines, a candidate
+wording, a chat knowledge base, a Vampire answer and a small test file. The tests that need a
+grammar recording its SUMO files build one from `tiny.kif` in a temporary folder.
+`test/englishtokif/Cli.java` runs a class's `main` (in the test's own process, or in a new
+one for commands that end the process) and captures what it prints.
+
 ## Files
 
 Every Java class has its own command line, for use as a utility and for testing.
@@ -1046,6 +1074,8 @@ package as a whole (`javadoc -d doc -package src/englishtokif/*.java` makes the 
 | `ProcessTypes` | Loads a ProcessTypes spreadsheet and finds the rows that govern a process. |
 | `data/ProcessTypes.csv` | The completed ProcessTypes spreadsheet: 2,501 rows for 1,629 processes. The default for `--process-types`. |
 | `data/PrepositionRules.csv` | The general preposition rules the translator applies to phrases a row does not name. |
+| `run-tests.sh`, `test/` | The unit tests (see "Unit tests" above): a JUnit test class per class, their support code, and their data. |
+| `lib/` | JUnit 4.13.2 and Hamcrest 1.3, for the unit tests (Eclipse Public License 1.0 and BSD licenses). |
 
 ## Limits
 

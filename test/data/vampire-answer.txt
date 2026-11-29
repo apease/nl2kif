@@ -1,0 +1,2 @@
+% SZS status Theorem for problem
+% SZS answers Tuple [[s__MyWheel]|_] for problem
