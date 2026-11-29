@@ -411,7 +411,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-28.9 (chat: co-reference with DRT discourse representation structures)";
+    static final String VERSION = "2026-11-28.10 (adverbs of frequency: modalAttribute Likely / Unlikely)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;

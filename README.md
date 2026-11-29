@@ -460,6 +460,28 @@ nl2kif> John is a woman.
 
 The statements stay in the sigma-rs database between sessions, until retracted. Chat mode needs sigma-rs with SUMO loaded; `./start.sh --chat` sets that up. `tools/mock_sigma.py` (a toy stand-in for `sumo` with a tiny prover) lets you try the conversation without it: `chat sumo.grammar --sigma tools/mock_sigma.py --sigma-db /tmp/mockdb`.
 
+### Adverbs of frequency: Likely and Unlikely
+
+An adverb of frequency says how likely the event is, not how it is done. It is read as SUMO's `modalAttribute` with a `ProbabilityAttribute`, never as `manner`:
+
+| Adverbs | Attribute |
+|---|---|
+| usually, often, frequently, generally, normally, typically, commonly, mostly | `Likely` |
+| rarely, infrequently, seldom, hardly ever, scarcely ever | `Unlikely` |
+
+```
+John usually eats bread.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN)
+     (modalAttribute (exists (?B ?E) (and (instance ?B BreadOrBiscuit) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?B))) Likely)))
+```
+
+- **Where the adverb goes:** before the verb, at the end of the clause ("John eats bread infrequently."), or first with a comma ("Usually, the dog barks.").
+- **What is inside:** the subject is quantified outside the modal formula, as with "can" and "may", so a later "he" can refer to John. What the clause introduces (the bread, the eating) stays inside.
+- **Tense:** the clause is read without tense, since it says what is usual.
+- **The weather:** "It is rarely cold." wraps the whole weather formula.
+- **Templates win:** a SUMO template that contains the adverb itself ("a %1 is typically a part of a %2", typicalPart) takes precedence.
+- **Not handled:** a negated sentence ("John does not usually ...") or one with "never" is left to the other readings.
+
 ### Co-reference in chat mode: discourse representation structures
 
 Chat mode keeps a discourse in the manner of Discourse Representation Theory (DRT). Each asserted statement is a DRS: a box of discourse referents and the conditions on them. Pronouns in later sentences (he, him, she, her, it, they, them; his, her, its, their) refer back to those referents.

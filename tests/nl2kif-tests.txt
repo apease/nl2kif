@@ -620,3 +620,24 @@ His car is red.
 & John does not own a car.
 It is red.
 => (exists (?IT) (and (instance ?IT Object) (color ?IT Red)))
+
+## category: Adverbs of frequency (modalAttribute Likely / Unlikely)
+## options: --tense ignore
+# note: "usually" says how likely the event is, not its manner; the subject stays outside so a later "he" can refer to him
+John usually eats bread.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (modalAttribute (exists (?B ?E) (and (instance ?B BreadOrBiscuit) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?B))) Likely)))
+John often walks to the store.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (modalAttribute (exists (?S ?W) (and (instance ?S Store) (instance ?W Walking) (agent ?W ?JOHN) (destination ?W ?S))) Likely)))
+Mary rarely drives a car.
+=> (exists (?MARY) (and (instance ?MARY Human) (names "Mary" ?MARY) (modalAttribute (exists (?C ?D) (and (instance ?C Automobile) (instance ?D Driving) (agent ?D ?MARY) (patient ?D ?C))) Unlikely)))
+# note: the adverb at the end of the clause
+John eats bread infrequently.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (modalAttribute (exists (?B ?E) (and (instance ?B BreadOrBiscuit) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?B))) Unlikely)))
+# note: the adverb first, with a comma
+Usually, the dog barks.
+=> (exists (?D) (and (instance ?D DomesticDog) (modalAttribute (exists (?B) (and (instance ?B Barking) (agent ?B ?D))) Likely)))
+John hardly ever eats bread.
+=> (exists (?JOHN) (and (instance ?JOHN Human) (names "John" ?JOHN) (modalAttribute (exists (?B ?E) (and (instance ?B BreadOrBiscuit) (instance ?E Eating) (agent ?E ?JOHN) (patient ?E ?B))) Unlikely)))
+# note: the weather: no subject to keep outside
+It is rarely cold.
+=> (modalAttribute (exists (?HERE) (and (instance ?HERE Object) (attribute ?HERE ColdTemperature))) Unlikely)

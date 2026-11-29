@@ -297,9 +297,9 @@ public class Parser {
     // per-call state
     private String[] toks;      // original case
     private String[] low;       // lower case, normalized
-    private Map<String, Object> memo;
-    private Map<String, String> varClass;   // placeholder -> noun it came from, for naming
-    private Map<String, String> aliases;    // "the X" placeholder -> earlier variable it refers to
+    private Map<String, Object> memo = new HashMap<>();
+    private Map<String, String> varClass = new HashMap<>();   // placeholder -> noun it came from, for naming
+    private Map<String, String> aliases = new HashMap<>();    // "the X" placeholder -> earlier variable it refers to
     private java.time.LocalDateTime now;
 
     // ------------------------------------------------------------------ entry points
@@ -401,6 +401,10 @@ public class Parser {
     }
 
     private List<Result> parse0(String sentence) {
+        if (innerDepth == 0) {
+            List<Result> freq = frequencyReadings(sentence);
+            if (!freq.isEmpty()) return freq;          // "usually" is how likely, never a manner
+        }
         List<Result> modal = innerDepth == 0 ? modalReadings(sentence) : List.of();
         List<Result> plain = parsePlain(sentence);
         if (modal.isEmpty()) return plain;
@@ -412,11 +416,101 @@ public class Parser {
         return out.size() > maxResults ? out.subList(0, maxResults) : out;
     }
 
+    // ------------------------------------------------------------------ adverbs of frequency
+
+    /** Adverbs of frequency, and the ProbabilityAttribute each gives the event's happening. */
+    static final Map<String, String> FREQUENCY = Map.ofEntries(
+        Map.entry("usually", "Likely"), Map.entry("often", "Likely"), Map.entry("frequently", "Likely"),
+        Map.entry("generally", "Likely"), Map.entry("normally", "Likely"), Map.entry("typically", "Likely"),
+        Map.entry("commonly", "Likely"), Map.entry("mostly", "Likely"),
+        Map.entry("rarely", "Unlikely"), Map.entry("infrequently", "Unlikely"), Map.entry("seldom", "Unlikely"),
+        Map.entry("hardly ever", "Unlikely"), Map.entry("scarcely ever", "Unlikely"));
+
+    /**
+     * "John usually eats bread.", "Usually, John eats bread.", "John eats bread
+     * infrequently.": the clause without the adverb is F, and the adverb says
+     * how likely it is: (modalAttribute F Likely) or (modalAttribute F Unlikely).
+     * The subject stays outside, as with the other modals, so a later pronoun
+     * can refer to it; what the clause introduces stays inside. The clause is
+     * read without tense: it says what is usual, not what happened once.
+     * Empty if the sentence has no adverb of frequency (or a negation,
+     * "does not usually", which is left to the other readings).
+     */
+    private List<Result> frequencyReadings(String sentence) {
+        List<String> rt = new ArrayList<>(Tokenizer.tokenize(sentence));
+        if (rt.isEmpty() || rt.get(rt.size() - 1).equals("?")) return List.of();
+        String attr = null;
+        int at = -1, len = 0;
+        for (int i = 0; i < rt.size() && attr == null; i++) {
+            String w = rt.get(i).toLowerCase();
+            if (i + 1 < rt.size() && FREQUENCY.containsKey(w + " " + rt.get(i + 1).toLowerCase())) {
+                attr = FREQUENCY.get(w + " " + rt.get(i + 1).toLowerCase()); at = i; len = 2;
+            } else if (FREQUENCY.containsKey(w)) { attr = FREQUENCY.get(w); at = i; len = 1; }
+        }
+        if (attr == null) return List.of();
+        for (String w : rt) if (w.equalsIgnoreCase("not") || w.equalsIgnoreCase("n't") || w.equalsIgnoreCase("never")) return List.of();
+        // a template whose own words include the adverb ("%1 is typically a part of %2": typicalPart) is the reading
+        normalize(Tokenizer.tokenize(sentence));
+        memo = new HashMap<>();
+        varClass = new HashMap<>();
+        String advWord = rt.get(at).toLowerCase();
+        for (Reading r : templateSpan(0, toks.length, 0, false)) {
+            boolean covers = false;
+            for (int k = r.words.nextSetBit(0); k >= 0; k = r.words.nextSetBit(k + 1))
+                if (k < toks.length && toks[k].equalsIgnoreCase(advWord)) covers = true;
+            if (covers) return List.of();       // (also when its argument types do not fit: the template is what was meant)
+        }
+        for (int k = 0; k < len; k++) rt.remove(at);
+        if (at < rt.size() && rt.get(at).equals(",")) rt.remove(at);        // "Usually, John ..."
+        if (at > 0 && at <= rt.size() && rt.get(at - 1).equals(",")
+            && (at == rt.size() || Set.of(".", "!").contains(rt.get(at)))) rt.remove(at - 1);   // "..., usually."
+        if (!rt.isEmpty() && at == 0) rt.set(0, capitalize(rt.get(0)));
+        String plain = String.join(" ", rt).replaceAll(" ([.,;!?])", "$1");
+        // the subject is what comes before the first verb
+        List<String[]> pairs = Tokenizer.normalize(Tokenizer.tokenize(plain));
+        int n = pairs.size();
+        String[] t = new String[n], l = new String[n];
+        for (int i = 0; i < n; i++) { t[i] = pairs.get(i)[0]; l[i] = pairs.get(i)[1]; }
+        int end = n;
+        while (end > 0 && Set.of(".", "!", ";").contains(t[end - 1])) end--;
+        List<Result> out = new ArrayList<>();
+        Result weather = l[0].equals("it") ? weather(Tokenizer.tokenize(plain).toArray(new String[0])) : null;
+        if (weather != null) {                                   // "It is rarely cold.": the weather here
+            out.add(new Result("(modalAttribute " + weather.kif + " " + attr + ")", weather.score + 1.5, weather.unknownTerms));
+            return out;
+        }
+        for (int m = 1; m < end && out.isEmpty(); m++) {
+            if (verbLemmas(l[m]).isEmpty() && !BE_FORMS.contains(l[m])) continue;
+            if (DETERMINERS.contains(l[m - 1])) continue;                     // "the walk", "a drive"
+            List<Result> rs = modal(plain, t, l, 0, m, null, m, end, "frequency:" + attr, false, Integer.MAX_VALUE);
+            out.addAll(rs);
+            if (!rs.isEmpty() || !Character.isUpperCase(t[0].charAt(0)) || m > 3) break;
+        }
+        if (out.isEmpty()) {
+            // no subject to keep outside ("It is raining."): the whole clause is the formula
+            List<Result> inner;
+            TenseMode saved = tenseMode;
+            innerDepth++;
+            try {
+                tenseMode = TenseMode.IGNORE;
+                inner = parsePlain(plain);
+            } finally {
+                tenseMode = saved;
+                innerDepth--;
+            }
+            for (Result r : inner)
+                out.add(new Result("(modalAttribute " + r.kif + " " + attr + ")", r.score + 1.5, r.unknownTerms).withHeads(r.heads));
+        }
+        out.sort(Comparator.comparingDouble((Result r) -> -r.score).thenComparing(r -> r.kif));
+        return out.size() > maxResults ? out.subList(0, maxResults) : out;
+    }
+
     // ------------------------------------------------------------------ adverbs and adjectives
 
     /** Words ending in -ly that are not adverbs of manner placed before a verb. */
     private static final Set<String> NOT_MANNER = Set.of("only", "early", "likely", "unlikely", "family", "fly", "ally",
-        "july", "italy", "really", "nearly", "rarely", "hardly", "barely", "merely", "simply", "truly", "usually",
+        "july", "italy", "really", "infrequently", "frequently", "generally", "normally", "typically", "commonly",
+        "mostly", "seldom", "nearly", "rarely", "hardly", "barely", "merely", "simply", "truly", "usually",
         "actually", "certainly", "probably", "possibly", "clearly", "apparently", "obviously", "recently", "finally",
         "already", "daily", "weekly", "monthly", "yearly", "supply", "reply", "apply", "rely", "lily", "holy", "ugly",
         "silly", "jelly", "belly", "bully", "rally", "tally");
@@ -1966,6 +2060,7 @@ public class Parser {
                 } else atom = "(modalAttribute " + f + " " + POSSIBILITY + ")";
                 if (neg) atom = "(not " + atom + ")";
             }
+            case "frequency:Likely", "frequency:Unlikely" -> atom = "(modalAttribute " + f + " " + kind.substring(10) + ")";
             case "may", "might" -> atom = neg ? "(modalAttribute (not " + f + ") " + POSSIBILITY + ")"
                                               : "(modalAttribute " + f + " " + POSSIBILITY + ")";
             case "must", "should", "ought" -> {
