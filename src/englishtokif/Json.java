@@ -2,124 +2,243 @@ package englishtokif;
 
 import java.util.*;
 
-/** Just enough JSON for talking to a local LLM server: string quoting and a small reader. */
+/**
+ * Just enough JSON (JavaScript Object Notation, the text format of web services) for
+ * talking to a large language model server: quoting strings and reading replies.
+ *
+ * Major methods: {@link #quote} writes a string literal, {@link #parse} reads a value, and
+ * {@link #get} follows a path of keys and indexes into a value read. Used by
+ * {@link LlmClient}. The class has no state.
+ */
 final class Json {
+    //=======================================
+    /**
+     * Not used: the class has only static methods.
+     */
     private Json() {}
 
-    /** A JSON string literal. */
-    static String quote(String s) {
+    //=======================================
+    /**
+     * Write text as a JSON string literal, escaping quotes, backslashes and control characters.
+     *
+     * @param text the text
+     * @return the literal, with its double quotes
+     */
+    static String quote(String text) {
         StringBuilder sb = new StringBuilder("\"");
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
+        for (int index = 0; index < text.length(); index++) {
+            char ch = text.charAt(index);
+            switch (ch) {
                 case '"' -> sb.append("\\\"");
                 case '\\' -> sb.append("\\\\");
                 case '\n' -> sb.append("\\n");
                 case '\r' -> sb.append("\\r");
                 case '\t' -> sb.append("\\t");
                 default -> {
-                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
-                    else sb.append(c);
+                    if (ch < 0x20) sb.append(String.format("\\u%04x", (int) ch));
+                    else sb.append(ch);
                 }
             }
         }
         return sb.append('"').toString();
     }
 
-    /** Parse JSON into Map, List, String, Double, Boolean or null. */
-    static Object parse(String s) {
-        Json.Reader r = new Json.Reader(s);
-        r.ws();
-        Object v = r.value();
-        r.ws();
-        if (r.i != s.length()) throw new IllegalArgumentException("trailing characters in JSON at " + r.i);
-        return v;
+    //=======================================
+    /**
+     * Read a JSON text.
+     *
+     * @param text the JSON text
+     * @return the value: a Map (for an object, keys in order), a List, a String, a Double, a
+     *         Boolean or null
+     * @throws IllegalArgumentException if the text is not one well-formed JSON value
+     */
+    static Object parse(String text) {
+        Json.Reader reader = new Json.Reader(text);
+        reader.ws();
+        Object node = reader.value();
+        reader.ws();
+        if (reader.pos != text.length()) throw new IllegalArgumentException("trailing characters in JSON at " + reader.pos);
+        return node;
     }
 
-    /** Follow a path of keys and indexes: get(json, "choices", 0, "message", "content"). */
+    //=======================================
+    /**
+     * Follow a path of keys and indexes into a value read by {@link #parse}, as in
+     * get(json, "choices", 0, "message", "content").
+     *
+     * @param json the value
+     * @param path the steps: a String key for an object, an Integer index for a list
+     * @return the value at the end of the path, or null if a step does not apply
+     */
     static Object get(Object json, Object... path) {
         Object cur = json;
         for (Object step : path) {
-            if (step instanceof String k && cur instanceof Map<?, ?> m) cur = m.get(k);
-            else if (step instanceof Integer n && cur instanceof List<?> l && n < l.size()) cur = l.get(n);
+            if (step instanceof String key && cur instanceof Map<?, ?> map) cur = map.get(key);
+            else if (step instanceof Integer index && cur instanceof List<?> list && index < list.size()) cur = list.get(index);
             else return null;
         }
         return cur;
     }
 
+    /**
+     * A reader of one JSON text: the text and the position reached in it. Each method reads
+     * one kind of value at the current position and moves the position past it.
+     */
     private static final class Reader {
-        final String s;
-        int i;
-        Reader(String s) { this.s = s; }
+        final String text;
+        int pos;
 
-        void ws() { while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++; }
+        //=======================================
+        /**
+         * Start reading a text at its beginning.
+         *
+         * @param text the JSON text
+         */
+        Reader(String text) { this.text = text; }
 
+        //=======================================
+        /**
+         * Skip whitespace. Side effect: moves the position past it.
+         */
+        void ws() { while (pos < text.length() && Character.isWhitespace(text.charAt(pos))) pos++; }
+
+        //=======================================
+        /**
+         * Read the value at the current position. Side effect: moves the position past it.
+         *
+         * @return the value, as for {@link Json#parse}
+         * @throws IllegalArgumentException at the end of the text or at a character that starts no value
+         */
         Object value() {
-            if (i >= s.length()) throw new IllegalArgumentException("unexpected end of JSON");
-            char c = s.charAt(i);
-            if (c == '{') return object();
-            if (c == '[') return array();
-            if (c == '"') return string();
-            if (s.startsWith("true", i)) { i += 4; return Boolean.TRUE; }
-            if (s.startsWith("false", i)) { i += 5; return Boolean.FALSE; }
-            if (s.startsWith("null", i)) { i += 4; return null; }
-            int st = i;
-            while (i < s.length() && "+-0123456789.eE".indexOf(s.charAt(i)) >= 0) i++;
-            if (st == i) throw new IllegalArgumentException("bad JSON at " + i);
-            return Double.parseDouble(s.substring(st, i));
+            if (pos >= text.length()) throw new IllegalArgumentException("unexpected end of JSON");
+            char ch = text.charAt(pos);
+            if (ch == '{') return object();
+            if (ch == '[') return array();
+            if (ch == '"') return string();
+            if (text.startsWith("true", pos)) { pos += 4; return Boolean.TRUE; }
+            if (text.startsWith("false", pos)) { pos += 5; return Boolean.FALSE; }
+            if (text.startsWith("null", pos)) { pos += 4; return null; }
+            int start = pos;
+            while (pos < text.length() && "+-0123456789.eE".indexOf(text.charAt(pos)) >= 0) pos++;
+            if (start == pos) throw new IllegalArgumentException("bad JSON at " + pos);
+            return Double.parseDouble(text.substring(start, pos));
         }
 
+        //=======================================
+        /**
+         * Read an object; the position is at its opening brace. Side effect: moves the position
+         * past the closing brace.
+         *
+         * @return the object's members, in order
+         * @throws IllegalArgumentException if the object is malformed
+         */
         Map<String, Object> object() {
-            Map<String, Object> m = new LinkedHashMap<>();
-            i++; ws();
-            if (s.charAt(i) == '}') { i++; return m; }
+            Map<String, Object> map = new LinkedHashMap<>();
+            pos++; ws();
+            if (text.charAt(pos) == '}') { pos++; return map; }
             while (true) {
                 ws();
-                String k = string();
+                String key = string();
                 ws();
-                if (s.charAt(i++) != ':') throw new IllegalArgumentException("expected : in JSON at " + i);
+                if (text.charAt(pos++) != ':') throw new IllegalArgumentException("expected : in JSON at " + pos);
                 ws();
-                m.put(k, value());
+                map.put(key, value());
                 ws();
-                char c = s.charAt(i++);
-                if (c == '}') return m;
-                if (c != ',') throw new IllegalArgumentException("expected , or } in JSON at " + i);
+                char ch = text.charAt(pos++);
+                if (ch == '}') return map;
+                if (ch != ',') throw new IllegalArgumentException("expected , or } in JSON at " + pos);
             }
         }
 
+        //=======================================
+        /**
+         * Read an array; the position is at its opening bracket. Side effect: moves the position
+         * past the closing bracket.
+         *
+         * @return the array's elements, in order
+         * @throws IllegalArgumentException if the array is malformed
+         */
         List<Object> array() {
-            List<Object> l = new ArrayList<>();
-            i++; ws();
-            if (s.charAt(i) == ']') { i++; return l; }
+            List<Object> list = new ArrayList<>();
+            pos++; ws();
+            if (text.charAt(pos) == ']') { pos++; return list; }
             while (true) {
                 ws();
-                l.add(value());
+                list.add(value());
                 ws();
-                char c = s.charAt(i++);
-                if (c == ']') return l;
-                if (c != ',') throw new IllegalArgumentException("expected , or ] in JSON at " + i);
+                char ch = text.charAt(pos++);
+                if (ch == ']') return list;
+                if (ch != ',') throw new IllegalArgumentException("expected , or ] in JSON at " + pos);
             }
         }
 
+        //=======================================
+        /**
+         * Read a string literal, decoding its escapes; the position is at its opening quote. Side
+         * effect: moves the position past the closing quote.
+         *
+         * @return the string
+         * @throws IllegalArgumentException if no string starts at the position
+         */
         String string() {
-            if (s.charAt(i) != '"') throw new IllegalArgumentException("expected a string in JSON at " + i);
-            i++;
+            if (text.charAt(pos) != '"') throw new IllegalArgumentException("expected a string in JSON at " + pos);
+            pos++;
             StringBuilder sb = new StringBuilder();
             while (true) {
-                char c = s.charAt(i++);
-                if (c == '"') return sb.toString();
-                if (c != '\\') { sb.append(c); continue; }
-                char e = s.charAt(i++);
-                switch (e) {
+                char ch = text.charAt(pos++);
+                if (ch == '"') return sb.toString();
+                if (ch != '\\') { sb.append(ch); continue; }
+                char escaped = text.charAt(pos++);
+                switch (escaped) {
                     case 'n' -> sb.append('\n');
                     case 't' -> sb.append('\t');
                     case 'r' -> sb.append('\r');
                     case 'b' -> sb.append('\b');
                     case 'f' -> sb.append('\f');
-                    case 'u' -> { sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16)); i += 4; }
-                    default -> sb.append(e);
+                    case 'u' -> { sb.append((char) Integer.parseInt(text.substring(pos, pos + 4), 16)); pos += 4; }
+                    default -> sb.append(escaped);
                 }
             }
+        }
+    }
+
+    //=======================================
+    /**
+     * Print the command line options of this class.
+     */
+    static void showHelp() {
+
+        System.out.println("Json class: quote strings as JSON and read JSON text");
+        System.out.println("  options (with a leading '-'):");
+        System.out.println("  h - show this help screen");
+        System.out.println("  q \"<text>\" - print the text as a JSON string literal");
+        System.out.println("  p '<json>' - read the JSON text and print the value read");
+        System.out.println("  g '<json>' <key or index>... - print the value at the path of keys and indexes");
+    }
+
+    //=======================================
+    /**
+     * Run the command line interface, for use as a utility and for testing: see
+     * {@link #showHelp}.
+     *
+     * @param args the option and its arguments; no arguments or -h prints the help
+     */
+    public static void main(String[] args) {
+
+        if (args == null || args.length < 2 || args[0].equals("-h")) {
+            showHelp();
+            return;
+        }
+        switch (args[0]) {
+            case "-q" -> System.out.println(quote(String.join(" ", Arrays.copyOfRange(args, 1, args.length))));
+            case "-p" -> System.out.println(parse(args[1]));
+            case "-g" -> {
+                Object[] path = new Object[args.length - 2];
+                for (int index = 2; index < args.length; index++)
+                    path[index - 2] = args[index].matches("\\d+") ? (Object) Integer.valueOf(args[index]) : args[index];
+                System.out.println(get(parse(args[1]), path));
+            }
+            default -> showHelp();
         }
     }
 }

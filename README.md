@@ -1003,6 +1003,18 @@ Readings are scored, and the best comes first.
 
 ## Files
 
+Every Java class has its own command line, for use as a utility and for testing.
+`java -cp build englishtokif.CLASS -h` prints it; for example
+
+```
+java -cp build englishtokif.Parser -p sumo.grammar "John, a carpenter, fixed the table."
+java -cp build englishtokif.Tokenizer -h
+```
+
+The source is documented with Javadoc: each class says what it is for, its major methods
+and the classes it works with, and `src/englishtokif/package-info.java` describes the
+package as a whole (`javadoc -d doc -package src/englishtokif/*.java` makes the HTML).
+
 | File | Contents |
 |---|---|
 | `KifReader` | An S-expression reader that handles comments and multi-line strings. It collects top-level format, termFormat, instance, subclass, domain and domainSubclass statements. |

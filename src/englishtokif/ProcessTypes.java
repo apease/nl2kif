@@ -14,26 +14,48 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A ProcessTypes spreadsheet (CSV): for each SUMO process class, the classes
- * that may fill its subject, object and indirect object, the case role each
- * plays, the prepositions that introduce them, and the English verb form.
+ * A ProcessTypes spreadsheet (a CSV file): for each SUMO process class, the classes that
+ * may fill its subject, object and indirect object, the case role (the binary relation
+ * between the process and the filler, such as agent or patient) that each plays, the
+ * prepositions that introduce them, and the English verb form.
  *
  * Columns, as in the SUMO project's sheet:
- *   0 verb (the process class)   1 subject class   2 CaseRole
- *   3 object class   4 CaseRole   5 preposition (introducing the object, e.g. "laughs AT")
- *   6 indir. obj. class   7 CaseRole   8 preposition   9 helper verb   10 verb form
- * Optional columns, found by header name: "subject attribute", "object
- * attribute", "indir. obj. attribute" (a SUMO attribute the filler must have,
- * e.g. Human with attribute ComputerUser).
+ *   0 verb (the process class)   1 subject class   2 case role
+ *   3 object class   4 case role   5 preposition (introducing the object, as in "laughs AT")
+ *   6 indirect object class   7 case role   8 preposition   9 helper verb   10 verb form
+ * Optional columns, found by their header: "subject attribute", "object attribute" and
+ * "indir. obj. attribute" (a SUMO attribute the filler must have, such as Human with the
+ * attribute ComputerUser).
  *
- * A process with no rows of its own uses those of its nearest superclass
- * that has some, so a partial sheet still constrains its subclasses.
+ * A process class with no rows of its own uses those of its nearest superclass that has
+ * some, so that a partial sheet still constrains the subclasses.
+ *
+ * Major methods: {@link #load} reads a sheet, {@link #governing} finds the class whose rows
+ * apply to a process class, and {@link #rowsOf} gives those rows. Used by {@link Parser},
+ * which rejects readings whose fillers do not fit, with a {@link Taxonomy} for the class
+ * hierarchy.
  */
 public class ProcessTypes {
 
-    /** One filler position: class, required attribute, case role, preposition (all may be empty). */
+    /**
+     * One filler position of a row: the class, a required attribute, the case role and the
+     * preposition (each may be empty).
+     */
     public record Slot(String cls, String attr, String role, String prep) {
+        //=======================================
+        /**
+         * Decide whether the position says nothing.
+         *
+         * @return true if the position has neither a class nor a case role
+         */
         public boolean isEmpty() { return cls.isEmpty() && role.isEmpty(); }
+
+        //=======================================
+        /**
+         * Show the position as "PREPOSITION CLASS@ATTRIBUTE ROLE", leaving out the empty parts.
+         *
+         * @return the text, or "-" for an empty position
+         */
         @Override public String toString() {
             if (isEmpty()) return "-";
             return (prep.isEmpty() ? "" : prep + " ") + cls + (attr.isEmpty() ? "" : "@" + attr)
@@ -41,10 +63,25 @@ public class ProcessTypes {
         }
     }
 
-    /** One row of the sheet. line is the CSV line number, for the log. */
+    /**
+     * One row of the sheet: its line number in the file (for messages), the process class, the
+     * subject, object and indirect object positions, the helper verb and the verb form.
+     */
     public record Row(int line, String process, Slot subject, Slot object, Slot indirect, String helper, String verbForm) {
-        /** A row with no classes and no roles says nothing about fillers. */
+        //=======================================
+        /**
+         * Decide whether the row constrains the fillers.
+         *
+         * @return false for a row with no classes and no case roles
+         */
         public boolean informative() { return !subject.isEmpty() || !object.isEmpty() || !indirect.isEmpty(); }
+
+        //=======================================
+        /**
+         * Show the row on one line, with its line number.
+         *
+         * @return the text
+         */
         @Override public String toString() {
             return "line " + line + ": " + process + " | subject " + subject + " | object " + object
                    + " | indirect " + indirect;
@@ -55,79 +92,188 @@ public class ProcessTypes {
     private final Map<String, List<Row>> rows = new LinkedHashMap<>();
     private int rowCount;
 
+    //=======================================
+    /**
+     * Make an empty sheet for a file; {@link #load} fills it.
+     *
+     * @param file the file the sheet is read from
+     */
     private ProcessTypes(Path file) { this.file = file; }
 
+    //=======================================
+    /**
+     * Read a sheet from a CSV file. Rows with an empty first column are skipped.
+     *
+     * @param file the CSV file
+     * @return the sheet
+     * @throws IOException if the file cannot be read or is empty
+     */
     public static ProcessTypes load(Path file) throws IOException {
-        ProcessTypes pt = new ProcessTypes(file);
+        ProcessTypes sheet = new ProcessTypes(file);
         List<List<String>> table = parseCsv(Files.readString(file, StandardCharsets.UTF_8));
         if (table.isEmpty()) throw new IOException(file + ": empty spreadsheet");
         List<String> header = table.get(0);
-        int sa = header.indexOf("subject attribute"), oa = header.indexOf("object attribute"),
-            ia = header.indexOf("indir. obj. attribute");
-        for (int n = 1; n < table.size(); n++) {
-            List<String> c = table.get(n);
-            String verb = cell(c, 0);
+        int subjectAttr = header.indexOf("subject attribute"), objectAttr = header.indexOf("object attribute"),
+            indirectAttr = header.indexOf("indir. obj. attribute");
+        for (int rowIndex = 1; rowIndex < table.size(); rowIndex++) {
+            List<String> cells = table.get(rowIndex);
+            String verb = cell(cells, 0);
             if (verb.isEmpty()) continue;
-            Row r = new Row(n + 1, verb,
-                new Slot(cell(c, 1), cell(c, sa), cell(c, 2), ""),
-                new Slot(cell(c, 3), cell(c, oa), cell(c, 4), cell(c, 5)),
-                new Slot(cell(c, 6), cell(c, ia), cell(c, 7), cell(c, 8)),
-                cell(c, 9), cell(c, 10));
-            pt.rows.computeIfAbsent(verb, k -> new ArrayList<>()).add(r);
-            pt.rowCount++;
+            Row row = new Row(rowIndex + 1, verb,
+                new Slot(cell(cells, 1), cell(cells, subjectAttr), cell(cells, 2), ""),
+                new Slot(cell(cells, 3), cell(cells, objectAttr), cell(cells, 4), cell(cells, 5)),
+                new Slot(cell(cells, 6), cell(cells, indirectAttr), cell(cells, 7), cell(cells, 8)),
+                cell(cells, 9), cell(cells, 10));
+            sheet.rows.computeIfAbsent(verb, key -> new ArrayList<>()).add(row);
+            sheet.rowCount++;
         }
-        return pt;
+        return sheet;
     }
 
-    private static String cell(List<String> c, int i) {
-        return i >= 0 && i < c.size() ? c.get(i).trim() : "";
+    //=======================================
+    /**
+     * Get one cell of a row.
+     *
+     * @param cells the cells of the row
+     * @param index the column, or -1 for a column the sheet lacks
+     * @return the cell's text without surrounding whitespace, or "" if there is no such cell
+     */
+    private static String cell(List<String> cells, int index) {
+        return index >= 0 && index < cells.size() ? cells.get(index).trim() : "";
     }
 
+    //=======================================
+    /**
+     * The number of rows read.
+     *
+     * @return the number of non-empty rows
+     */
     public int rowCount() { return rowCount; }
+
+    //=======================================
+    /**
+     * The number of process classes with rows.
+     *
+     * @return the number of distinct process classes in the first column
+     */
     public int processCount() { return rows.size(); }
+
+    //=======================================
+    /**
+     * All rows, by process class.
+     *
+     * @return the rows of each process class, in the order of the sheet (the sheet's own map)
+     */
     public Map<String, List<Row>> all() { return rows; }
 
-    /** The process whose rows apply to proc: proc itself or its nearest ancestor with informative rows; null if none. */
+    //=======================================
+    /**
+     * Find the class whose rows apply to a process class: the class itself if it has
+     * informative rows, else its nearest superclass that has some (searched breadth first).
+     *
+     * @param proc the SUMO process class
+     * @param tax the class hierarchy
+     * @return the governing class, or null if neither the class nor any superclass has
+     *         informative rows
+     */
     public String governing(String proc, Taxonomy tax) {
         Deque<String> todo = new ArrayDeque<>(List.of(proc));
         Set<String> seen = new HashSet<>();
         while (!todo.isEmpty()) {
-            String p = todo.poll();
-            if (!seen.add(p)) continue;
-            List<Row> rs = rows.get(p);
-            if (rs != null && rs.stream().anyMatch(Row::informative)) return p;
-            todo.addAll(tax.subclassOf.getOrDefault(p, Set.of()));
+            String cls = todo.poll();
+            if (!seen.add(cls)) continue;
+            List<Row> clsRows = rows.get(cls);
+            if (clsRows != null && clsRows.stream().anyMatch(Row::informative)) return cls;
+            todo.addAll(tax.subclassOf.getOrDefault(cls, Set.of()));
         }
         return null;
     }
 
+    //=======================================
+    /**
+     * The informative rows of one process class (not of its superclasses).
+     *
+     * @param proc the SUMO process class
+     * @return the rows, in the order of the sheet
+     */
     public List<Row> rowsOf(String proc) {
         List<Row> out = new ArrayList<>();
-        for (Row r : rows.getOrDefault(proc, List.of())) if (r.informative()) out.add(r);
+        for (Row row : rows.getOrDefault(proc, List.of())) if (row.informative()) out.add(row);
         return out;
     }
 
-    /** RFC 4180 CSV: quoted fields may contain commas, quotes ("") and newlines. */
-    static List<List<String>> parseCsv(String s) {
+    //=======================================
+    /**
+     * Read CSV text as defined by RFC 4180: quoted fields may contain commas, doubled quotes
+     * ("") and line breaks.
+     *
+     * @param text the CSV text
+     * @return the rows, each a list of cells
+     */
+    static List<List<String>> parseCsv(String text) {
         List<List<String>> out = new ArrayList<>();
         List<String> row = new ArrayList<>();
-        StringBuilder f = new StringBuilder();
-        boolean q = false;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (q) {
-                if (c == '"' && i + 1 < s.length() && s.charAt(i + 1) == '"') { f.append('"'); i++; }
-                else if (c == '"') q = false;
-                else f.append(c);
-            } else if (c == '"') q = true;
-            else if (c == ',') { row.add(f.toString()); f.setLength(0); }
-            else if (c == '\n' || c == '\r') {
-                if (c == '\r' && i + 1 < s.length() && s.charAt(i + 1) == '\n') i++;
-                row.add(f.toString()); f.setLength(0);
+        StringBuilder builder = new StringBuilder();
+        boolean quoted = false;
+        for (int index = 0; index < text.length(); index++) {
+            char ch = text.charAt(index);
+            if (quoted) {
+                if (ch == '"' && index + 1 < text.length() && text.charAt(index + 1) == '"') { builder.append('"'); index++; }
+                else if (ch == '"') quoted = false;
+                else builder.append(ch);
+            } else if (ch == '"') quoted = true;
+            else if (ch == ',') { row.add(builder.toString()); builder.setLength(0); }
+            else if (ch == '\n' || ch == '\r') {
+                if (ch == '\r' && index + 1 < text.length() && text.charAt(index + 1) == '\n') index++;
+                row.add(builder.toString()); builder.setLength(0);
                 out.add(row); row = new ArrayList<>();
-            } else f.append(c);
+            } else builder.append(ch);
         }
-        if (f.length() > 0 || !row.isEmpty()) { row.add(f.toString()); out.add(row); }
+        if (builder.length() > 0 || !row.isEmpty()) { row.add(builder.toString()); out.add(row); }
         return out;
+    }
+
+    //=======================================
+    /**
+     * Print the command line options of this class.
+     */
+    public static void showHelp() {
+
+        System.out.println("ProcessTypes class: read a ProcessTypes spreadsheet of the fillers of process classes");
+        System.out.println("  options (with a leading '-'):");
+        System.out.println("  h - show this help screen");
+        System.out.println("  c <sheet.csv> - count the rows and the process classes of the sheet");
+        System.out.println("  r <sheet.csv> <Process> - print the informative rows of a process class");
+        System.out.println("  g <sheet.csv> <grammar> <Process> - print the class whose rows govern the process,");
+        System.out.println("      using the grammar's class hierarchy, and those rows");
+    }
+
+    //=======================================
+    /**
+     * Run the command line interface, for use as a utility and for testing: see
+     * {@link #showHelp}.
+     *
+     * @param args the option, the sheet and the further arguments; no arguments or -h prints
+     *         the help
+     * @throws IOException if the sheet or the grammar cannot be read
+     */
+    public static void main(String[] args) throws IOException {
+
+        if (args == null || args.length < 2 || args[0].equals("-h")) {
+            showHelp();
+            return;
+        }
+        ProcessTypes sheet = load(Path.of(args[1]));
+        switch (args[0]) {
+            case "-c" -> System.out.println(sheet.rowCount() + " rows for " + sheet.processCount() + " process classes");
+            case "-r" -> { if (args.length > 2) sheet.rowsOf(args[2]).forEach(System.out::println); else showHelp(); }
+            case "-g" -> {
+                if (args.length < 4) { showHelp(); return; }
+                String governing = sheet.governing(args[3], Main.loadGrammar(Path.of(args[2])).taxonomy);
+                System.out.println(governing == null ? "no class above " + args[3] + " has rows" : "governed by " + governing);
+                if (governing != null) sheet.rowsOf(governing).forEach(System.out::println);
+            }
+            default -> showHelp();
+        }
     }
 }

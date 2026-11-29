@@ -3,22 +3,29 @@ package englishtokif;
 import java.util.*;
 
 /**
- * Named-entity recognition for proper names that are in neither SUMO nor
- * WordNet. A name is a run of capitalized words ("Narendra Modi", "Roaring
- * Creek", "Acme Widget Inc."), possibly with lower-case connectives inside
- * ("Bank of Ireland"). Its type is guessed, most specific evidence first:
+ * Word lists and small helpers for proper names that are in neither SUMO nor WordNet. A
+ * name is a run of capitalized words ("Narendra Modi", "Roaring Creek", "Acme Widget
+ * Inc."), possibly with lower-case connecting words inside ("Bank of Ireland"). The
+ * {@link Parser} guesses the type of such a name from these lists, most specific evidence
+ * first:
  * <ol>
- *   <li>a courtesy title or office before the name ("Dr.", "President") → Human;</li>
- *   <li>a company suffix ("Inc", "Ltd", "Corp") → Corporation;</li>
- *   <li>a final common noun that names a SUMO class ("Creek", "University", "Party"),
- *       or an initial one for places named that way ("Lake Tahoe", "Mount Rainier");</li>
+ *   <li>a courtesy title or an office before the name ("Dr.", "President") makes it a Human;</li>
+ *   <li>a company suffix ("Inc", "Ltd", "Corp") makes it a Corporation;</li>
+ *   <li>a final common noun that names a SUMO class ("Creek", "University", "Party"), or an
+ *       initial one for places named that way ("Lake Tahoe", "Mount Rainier"), gives that class;</li>
  *   <li>otherwise a two- or three-word name is most likely a person's;</li>
- *   <li>a single unknown capitalized word gets no type, or Human as a weaker guess,
- *       and the verb's case-role restrictions choose between them.</li>
+ *   <li>a single unknown capitalized word gets no type, or Human as a weaker guess, and the
+ *       type restrictions on the arguments of the verb's relations choose between them.</li>
  * </ol>
- * The class guesses are checked against the taxonomy by the caller.
+ * The guessed classes are checked against the SUMO class hierarchy by the caller. The
+ * class holds only constant word lists; its helpers are {@link #capitalized}, {@link #bare}
+ * and {@link #initials}.
  */
 final class NamedEntities {
+    //=======================================
+    /**
+     * Not used: the class has only static members.
+     */
     private NamedEntities() {}
 
     /** Words before a name that make it a person's; the title is not part of the name. */
@@ -55,24 +62,95 @@ final class NamedEntities {
         "carlos", "luis", "miguel", "juan", "alejandro", "diego", "lula", "andres", "manuel", "benjamin", "yair",
         "naftali", "abdel", "fattah", "bashar", "kim", "moon", "yoon", "shehbaz", "imran", "nawaz", "benazir");
 
-    /** A guess: the KIF class (null: no type), whether the referent is one individual named by a constant, and a score adjustment. */
+    /**
+     * A guess about a name: the SUMO class (null: no type), the name, whether the referent is
+     * a person, the evidence for the guess, and a score adjustment for the reading that uses it.
+     */
     record Guess(String cls, String name, boolean person, String why, double score) {}
 
-    /** Is the token capitalized like part of a name ("Modi", "O'Brien", "McDonald's", "AT&T")? */
+    //=======================================
+    /**
+     * Decide whether a word is capitalized like part of a name ("Modi", "O'Brien",
+     * "McDonald's", "AT&T").
+     *
+     * @param tok the word
+     * @return true if the word starts with an upper-case letter
+     */
     static boolean capitalized(String tok) {
         return !tok.isEmpty() && Character.isUpperCase(tok.charAt(0)) && Character.isLetter(tok.charAt(0));
     }
 
-    /** Strip a trailing period from abbreviations: "Dr." → "dr", "Inc." → "inc". */
+    //=======================================
+    /**
+     * Remove the final period of an abbreviation: "dr." becomes "dr", "inc." becomes "inc".
+     *
+     * @param low the lower-case word
+     * @return the word without a final period
+     */
     static String bare(String low) {
         return low.endsWith(".") ? low.substring(0, low.length() - 1) : low;
     }
 
-    /** Initials of a name for a readable variable: "Roaring Creek" → "RC". */
+    //=======================================
+    /**
+     * Make the initials of a name, used to name a readable variable: "Roaring Creek" gives "RC".
+     *
+     * @param name the name, as words separated by spaces
+     * @return the upper-case initials of its capitalized words, or "N" if there are none
+     */
     static String initials(String name) {
         StringBuilder sb = new StringBuilder();
-        for (String w : name.split("\\s+"))
-            if (!w.isEmpty() && Character.isUpperCase(w.charAt(0))) sb.append(w.charAt(0));
+        for (String word : name.split("\\s+"))
+            if (!word.isEmpty() && Character.isUpperCase(word.charAt(0))) sb.append(word.charAt(0));
         return sb.length() == 0 ? "N" : sb.toString();
+    }
+
+    //=======================================
+    /**
+     * Print the command line options of this class.
+     */
+    static void showHelp() {
+
+        System.out.println("NamedEntities class: word lists and helpers for guessing the type of a proper name");
+        System.out.println("  options (with a leading '-'):");
+        System.out.println("  h - show this help screen");
+        System.out.println("  w <word> - say which of the name word lists the word is in");
+        System.out.println("  i \"<name>\" - print the initials used to make a variable for the name");
+        System.out.println("  c <word> - say whether the word is capitalized like part of a name");
+    }
+
+    //=======================================
+    /**
+     * Run the command line interface, for use as a utility and for testing: see
+     * {@link #showHelp}.
+     *
+     * @param args the option and its argument; no arguments or -h prints the help
+     */
+    public static void main(String[] args) {
+
+        if (args == null || args.length < 2 || args[0].equals("-h")) {
+            showHelp();
+            return;
+        }
+        String text = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
+        switch (args[0]) {
+            case "-w" -> {
+                String word = bare(text.toLowerCase());
+                Map<String, Set<String>> lists = new LinkedHashMap<>();
+                lists.put("courtesy title", COURTESY_TITLES);
+                lists.put("office title", OFFICE_TITLES);
+                lists.put("company suffix", COMPANY_SUFFIXES);
+                lists.put("place prefix", PLACE_PREFIXES);
+                lists.put("connective", CONNECTIVES);
+                lists.put("extra given name", EXTRA_GIVEN_NAMES);
+                boolean found = false;
+                for (Map.Entry<String, Set<String>> entry : lists.entrySet())
+                    if (entry.getValue().contains(word)) { System.out.println(word + ": " + entry.getKey()); found = true; }
+                if (!found) System.out.println(word + ": in none of the lists");
+            }
+            case "-i" -> System.out.println(initials(text));
+            case "-c" -> System.out.println(text + (capitalized(text) ? " is" : " is not") + " capitalized like a name");
+            default -> showHelp();
+        }
     }
 }

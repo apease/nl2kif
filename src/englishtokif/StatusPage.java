@@ -5,222 +5,471 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/** Renders the test performance status as one self-contained HTML page. */
+/**
+ * Writes the results of the tests as one self-contained HTML page: summary cards, a bar of
+ * the tests by status, a table by category, and every result, which the page's script lets
+ * the reader filter by status, category or text and sort by time.
+ *
+ * Major method: {@link #html}, called by {@link TestStatus}'s status command with its
+ * {@link TestStatus.Outcome}s. The class has no state.
+ */
 final class StatusPage {
+    //=======================================
+    /**
+     * Not used: the class has only static methods.
+     */
     private StatusPage() {}
 
+    //=======================================
+    /**
+     * Write the page.
+     *
+     * @param outcomes the outcomes of the tests, in test order
+     * @param grammar the grammar file used
+     * @param sheet the ProcessTypes sheet used ("none" if none)
+     * @param files the test files
+     * @param loadMs the time taken to load the grammar, in milliseconds
+     * @param runMs the time taken to run the tests, in milliseconds
+     * @return the HTML text
+     */
     static String html(List<TestStatus.Outcome> outcomes, Path grammar, String sheet, List<Path> files,
                        double loadMs, double runMs) {
-        Map<TestStatus.Status, Integer> counts = new EnumMap<>(TestStatus.Status.class);
-        for (TestStatus.Status s : TestStatus.Status.values()) counts.put(s, 0);
-        for (TestStatus.Outcome o : outcomes) counts.merge(o.status(), 1, Integer::sum);
-        int total = outcomes.size();
-        int checked = total - counts.get(TestStatus.Status.UNCHECKED);
-        int passed = counts.get(TestStatus.Status.PASS);
-        double[] times = outcomes.stream().filter(o -> o.status() != TestStatus.Status.TIMEOUT)
-                                 .mapToDouble(TestStatus.Outcome::millis).sorted().toArray();
+        Map<TestStatus.Status, Integer> counts = countByStatus(outcomes);
         double maxTime = outcomes.stream().mapToDouble(TestStatus.Outcome::millis).max().orElse(1);
-
-        StringBuilder h = new StringBuilder(64 * 1024 + outcomes.size() * 1500);
-        h.append("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n")
+        StringBuilder builder = new StringBuilder(64 * 1024 + outcomes.size() * 1500);
+        builder.append("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n")
          .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
          .append("<title>NL2KIF test performance status</title>\n<style>").append(CSS).append("</style></head><body>\n");
+        header(builder, outcomes, grammar, sheet, files);
+        cards(builder, outcomes, counts, maxTime, loadMs, runMs);
+        statusBar(builder, counts);
+        categoryTable(builder, outcomes);
+        filters(builder, outcomes, counts);
+        int index = 0;
+        for (TestStatus.Outcome outcome : outcomes) result(builder, outcome, index++, maxTime);
+        builder.append("</div></section></main>\n<script>").append(JS).append("</script></body></html>\n");
+        return builder.toString();
+    }
 
-        // header
-        h.append("<header><div class=\"wrap\"><h1>NL2KIF test performance status</h1><p class=\"meta\">")
+    //=======================================
+    /**
+     * Count the outcomes of each status.
+     *
+     * @param outcomes the outcomes
+     * @return the count of each status (0 for those with none)
+     */
+    private static Map<TestStatus.Status, Integer> countByStatus(List<TestStatus.Outcome> outcomes) {
+        Map<TestStatus.Status, Integer> counts = new EnumMap<>(TestStatus.Status.class);
+        for (TestStatus.Status status : TestStatus.Status.values()) counts.put(status, 0);
+        for (TestStatus.Outcome outcome : outcomes) counts.merge(outcome.status(), 1, Integer::sum);
+        return counts;
+    }
+
+    //=======================================
+    /**
+     * Write the page's heading: the date, the grammar, the sheet and the test files. Side
+     * effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param outcomes the outcomes (to tell whether the template round trips were run)
+     * @param grammar the grammar file
+     * @param sheet the ProcessTypes sheet
+     * @param files the test files
+     */
+    private static void header(StringBuilder builder, List<TestStatus.Outcome> outcomes, Path grammar, String sheet,
+                               List<Path> files) {
+        builder.append("<header><div class=\"wrap\"><h1>NL2KIF test performance status</h1><p class=\"meta\">")
          .append(esc(LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm"))))
          .append(" &middot; grammar <code>").append(esc(grammar.getFileName().toString())).append("</code>")
          .append(" &middot; ProcessTypes <code>").append(esc(Path.of(sheet).getFileName().toString())).append("</code>")
          .append(" &middot; tests from ");
-        List<String> src = new ArrayList<>();
-        for (Path f : files) src.add("<code>" + esc(f.toString()) + "</code>");
-        if (outcomes.stream().anyMatch(o -> o.test().file().equals("selftest"))) src.add("template round trips");
-        h.append(String.join(", ", src)).append("</p></div></header>\n<main class=\"wrap\">\n");
+        List<String> sources = new ArrayList<>();
+        for (Path path : files) sources.add("<code>" + esc(path.toString()) + "</code>");
+        if (outcomes.stream().anyMatch(obj -> obj.test().file().equals("selftest"))) sources.add("template round trips");
+        builder.append(String.join(", ", sources)).append("</p></div></header>\n<main class=\"wrap\">\n");
 
-        // summary cards
-        h.append("<section class=\"cards\">");
-        card(h, checked == 0 ? "&ndash;" : pct(passed, checked), "pass rate",
+    }
+
+    //=======================================
+    /**
+     * Write the summary cards: the pass rate, the number of tests, those not passing, the
+     * median time and the total time. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param outcomes the outcomes
+     * @param counts the count of each status
+     * @param maxTime the longest time of a test, in milliseconds
+     * @param loadMs the time taken to load the grammar
+     * @param runMs the time taken to run the tests
+     */
+    private static void cards(StringBuilder builder, List<TestStatus.Outcome> outcomes, Map<TestStatus.Status, Integer> counts,
+                              double maxTime, double loadMs, double runMs) {
+        int total = outcomes.size();
+        int checked = total - counts.get(TestStatus.Status.UNCHECKED);
+        int passed = counts.get(TestStatus.Status.PASS);
+        double[] times = outcomes.stream().filter(outcome -> outcome.status() != TestStatus.Status.TIMEOUT)
+                                 .mapToDouble(TestStatus.Outcome::millis).sorted().toArray();
+        builder.append("<section class=\"cards\">");
+        card(builder, checked == 0 ? "&ndash;" : pct(passed, checked), "pass rate",
              passed + " of " + checked + " checked tests translate (and answer) correctly");
-        card(h, Integer.toString(total), "tests", categories(outcomes).size() + " categories"
+        card(builder, Integer.toString(total), "tests", categories(outcomes).size() + " categories"
              + (counts.get(TestStatus.Status.UNCHECKED) > 0 ? ", " + counts.get(TestStatus.Status.UNCHECKED) + " unchecked" : ""));
         int failing = checked - passed;
-        card(h, Integer.toString(failing), "not passing",
+        card(builder, Integer.toString(failing), "not passing",
              counts.get(TestStatus.Status.RANKED) + " ranked lower, " + (failing - counts.get(TestStatus.Status.RANKED))
              + " wrong or missing");
-        card(h, ms(median(times)), "median time per sentence",
+        card(builder, ms(median(times)), "median time per sentence",
              "95th percentile " + ms(percentile(times, 0.95)) + ", slowest " + ms(maxTime));
-        card(h, ms(runMs), "total translation time", "plus " + ms(loadMs) + " to load the grammar");
-        h.append("</section>\n");
+        card(builder, ms(runMs), "total translation time", "plus " + ms(loadMs) + " to load the grammar");
+        builder.append("</section>\n");
 
-        // status bar
-        h.append("<section><div class=\"bar\" role=\"img\" aria-label=\"tests by status\">");
-        for (TestStatus.Status s : TestStatus.Status.values()) {
-            int c = counts.get(s);
-            if (c == 0) continue;
-            h.append("<span class=\"seg ").append(s.css).append("\" style=\"flex:").append(c).append("\" title=\"")
-             .append(esc(s.label)).append(": ").append(c).append("\"></span>");
-        }
-        h.append("</div><div class=\"legend\">");
-        for (TestStatus.Status s : TestStatus.Status.values()) {
-            int c = counts.get(s);
-            if (c == 0) continue;
-            h.append("<span><i class=\"dot ").append(s.css).append("\"></i>").append(esc(s.label))
-             .append(" <b>").append(c).append("</b></span>");
-        }
-        h.append("</div></section>\n");
+    }
 
-        // by category
-        h.append("<section><h2>By category</h2><div class=\"scroll\"><table class=\"cats\"><thead><tr>")
+    //=======================================
+    /**
+     * Write the bar of the tests by status and its legend. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param counts the count of each status
+     */
+    private static void statusBar(StringBuilder builder, Map<TestStatus.Status, Integer> counts) {
+        builder.append("<section><div class=\"bar\" role=\"img\" aria-label=\"tests by status\">");
+        for (TestStatus.Status status : TestStatus.Status.values()) {
+            int count = counts.get(status);
+            if (count == 0) continue;
+            builder.append("<span class=\"seg ").append(status.css).append("\" style=\"flex:").append(count).append("\" title=\"")
+             .append(esc(status.label)).append(": ").append(count).append("\"></span>");
+        }
+        builder.append("</div><div class=\"legend\">");
+        for (TestStatus.Status status : TestStatus.Status.values()) {
+            int count = counts.get(status);
+            if (count == 0) continue;
+            builder.append("<span><i class=\"dot ").append(status.css).append("\"></i>").append(esc(status.label))
+             .append(" <b>").append(count).append("</b></span>");
+        }
+        builder.append("</div></section>\n");
+
+    }
+
+    //=======================================
+    /**
+     * Write the table of results by category. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param outcomes the outcomes
+     */
+    private static void categoryTable(StringBuilder builder, List<TestStatus.Outcome> outcomes) {
+        builder.append("<section><h2>By category</h2><div class=\"scroll\"><table class=\"cats\"><thead><tr>")
          .append("<th>Category</th><th class=\"num\">Tests</th><th class=\"num\">Pass</th>")
          .append("<th class=\"num\">Ranked lower</th><th class=\"num\">Wrong / none</th><th class=\"num\">Unchecked</th>")
          .append("<th>Pass rate</th><th class=\"num\">Median time</th><th class=\"num\">Slowest</th></tr></thead><tbody>");
-        for (Map.Entry<String, List<TestStatus.Outcome>> e : categories(outcomes).entrySet()) {
-            List<TestStatus.Outcome> os = e.getValue();
-            int p = 0, r = 0, f = 0, u = 0;
-            for (TestStatus.Outcome o : os) {
-                switch (o.status()) {
-                    case PASS -> p++;
-                    case RANKED -> r++;
-                    case UNCHECKED -> u++;
-                    default -> f++;
-                }
-            }
-            int c = os.size() - u;
-            double[] ts = os.stream().mapToDouble(TestStatus.Outcome::millis).sorted().toArray();
-            h.append("<tr><td><a href=\"#\" data-cat-link=\"").append(esc(e.getKey())).append("\">").append(esc(e.getKey()))
-             .append("</a></td><td class=\"num\">").append(os.size()).append("</td><td class=\"num\">").append(p)
-             .append("</td><td class=\"num\">").append(zero(r)).append("</td><td class=\"num\">").append(zero(f))
-             .append("</td><td class=\"num\">").append(zero(u)).append("</td><td><div class=\"mini\"><span style=\"width:")
-             .append(c == 0 ? 0 : Math.round(100.0 * p / c)).append("%\"></span></div> ").append(c == 0 ? "&ndash;" : pct(p, c))
-             .append("</td><td class=\"num\">").append(ms(median(ts))).append("</td><td class=\"num\">")
-             .append(ms(ts.length == 0 ? 0 : ts[ts.length - 1])).append("</td></tr>");
-        }
-        h.append("</tbody></table></div></section>\n");
+        for (Map.Entry<String, List<TestStatus.Outcome>> entry : categories(outcomes).entrySet())
+            categoryRow(builder, entry.getKey(), entry.getValue());
+        builder.append("</tbody></table></div></section>\n");
+    }
 
-        // filters
-        h.append("<section><h2>Results</h2><div class=\"tools\"><div class=\"chips\" id=\"status-filter\">")
+    //=======================================
+    /**
+     * Write one row of the category table. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param category the category
+     * @param group the outcomes of its tests
+     */
+    private static void categoryRow(StringBuilder builder, String category, List<TestStatus.Outcome> group) {
+        int passed = 0, ranked = 0, failed = 0, unchecked = 0;
+        for (TestStatus.Outcome outcome : group) {
+            switch (outcome.status()) {
+                case PASS -> passed++;
+                case RANKED -> ranked++;
+                case UNCHECKED -> unchecked++;
+                default -> failed++;
+            }
+        }
+        int checked = group.size() - unchecked;
+        double[] times = group.stream().mapToDouble(TestStatus.Outcome::millis).sorted().toArray();
+        builder.append("<tr><td><a href=\"#\" data-cat-link=\"").append(esc(category)).append("\">").append(esc(category))
+         .append("</a></td><td class=\"num\">").append(group.size()).append("</td><td class=\"num\">").append(passed)
+         .append("</td><td class=\"num\">").append(zero(ranked)).append("</td><td class=\"num\">").append(zero(failed))
+         .append("</td><td class=\"num\">").append(zero(unchecked)).append("</td><td><div class=\"mini\"><span style=\"width:")
+         .append(checked == 0 ? 0 : Math.round(100.0 * passed / checked)).append("%\"></span></div> ").append(checked == 0 ? "&ndash;" : pct(passed, checked))
+         .append("</td><td class=\"num\">").append(ms(median(times))).append("</td><td class=\"num\">")
+         .append(ms(times.length == 0 ? 0 : times[times.length - 1])).append("</td></tr>");
+    }
+
+    //=======================================
+    /**
+     * Write the filter controls: a button per status, the category list, the search box and
+     * the sort order. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param outcomes the outcomes
+     * @param counts the count of each status
+     */
+    private static void filters(StringBuilder builder, List<TestStatus.Outcome> outcomes, Map<TestStatus.Status, Integer> counts) {
+        int total = outcomes.size();
+        int failing = total - counts.get(TestStatus.Status.UNCHECKED) - counts.get(TestStatus.Status.PASS);
+        builder.append("<section><h2>Results</h2><div class=\"tools\"><div class=\"chips\" id=\"status-filter\">")
          .append("<button class=\"chip on\" data-status=\"all\">All <b>").append(total).append("</b></button>")
          .append("<button class=\"chip\" data-status=\"notpass\">Not passing <b>").append(failing).append("</b></button>");
-        for (TestStatus.Status s : TestStatus.Status.values()) {
-            int c = counts.get(s);
-            if (c == 0) continue;
-            h.append("<button class=\"chip\" data-status=\"").append(s.name()).append("\"><i class=\"dot ").append(s.css)
-             .append("\"></i>").append(esc(s.label)).append(" <b>").append(c).append("</b></button>");
+        for (TestStatus.Status status : TestStatus.Status.values()) {
+            int count = counts.get(status);
+            if (count == 0) continue;
+            builder.append("<button class=\"chip\" data-status=\"").append(status.name()).append("\"><i class=\"dot ").append(status.css)
+             .append("\"></i>").append(esc(status.label)).append(" <b>").append(count).append("</b></button>");
         }
-        h.append("</div><div class=\"row\"><select id=\"cat\" aria-label=\"category\"><option value=\"\">All categories</option>");
-        for (String c : categories(outcomes).keySet())
-            h.append("<option>").append(esc(c)).append("</option>");
-        h.append("</select><input id=\"q\" type=\"search\" placeholder=\"Search sentences, translations, reasons\" aria-label=\"search\">")
+        builder.append("</div><div class=\"row\"><select id=\"cat\" aria-label=\"category\"><option value=\"\">All categories</option>");
+        for (String category : categories(outcomes).keySet())
+            builder.append("<option>").append(esc(category)).append("</option>");
+        builder.append("</select><input id=\"q\" type=\"search\" placeholder=\"Search sentences, translations, reasons\" aria-label=\"search\">")
          .append("<select id=\"sort\" aria-label=\"sort\"><option value=\"order\">Test order</option>")
          .append("<option value=\"slow\">Slowest first</option></select>")
          .append("<button class=\"plain\" id=\"expand\">Expand shown</button></div>")
          .append("<p class=\"count\" id=\"count\"></p></div>\n<div id=\"list\">");
 
-        // results
-        int i = 0;
-        for (TestStatus.Outcome o : outcomes) {
-            TestStatus.Test t = o.test();
-            List<Parser.Result> rs = o.readings();
-            String top = rs.isEmpty() ? null : rs.get(0).kif;
-            String search = (String.join(" ", t.facts()) + " " + t.sentence() + " " + (top == null ? "" : top) + " " + o.reason() + " "
-                             + (t.note() == null ? "" : t.note()) + " " + (o.answer() == null ? "" : o.answer())).toLowerCase();
-            h.append("<details class=\"res\" data-i=\"").append(i++).append("\" data-status=\"").append(o.status().name())
-             .append("\" data-cat=\"").append(esc(t.category())).append("\" data-time=\"").append(String.format(Locale.ROOT, "%.3f", o.millis()))
-             .append("\" data-text=\"").append(esc(search)).append("\"><summary>")
-             .append("<span class=\"tag ").append(o.status().css).append("\">").append(esc(o.status().label)).append("</span>")
-             .append("<span class=\"sent\">")
-             .append(t.facts().isEmpty() && t.discourse().isEmpty() ? "" : "<span class=\"muted\">"
-                     + esc(String.join(" ", t.discourse().isEmpty() ? t.facts() : t.discourse())) + " </span>")
-             .append(esc(t.sentence()))
-             .append("<small>").append(esc(t.category())).append(t.note() != null ? " &middot; " + esc(t.note()) : "").append("</small></span>")
-             .append("<span class=\"time\"><span class=\"tbar\"><span style=\"width:")
-             .append(Math.max(1, Math.round(100 * o.millis() / maxTime))).append("%\"></span></span>").append(ms(o.millis()))
-             .append("</span></summary><div class=\"body\">");
-            if (!o.reason().isBlank())
-                h.append("<p class=\"reason ").append(o.status().css).append("\">").append(esc(o.reason())).append("</p>");
-            if (!t.discourse().isEmpty()) {
-                h.append("<h4>Discourse so far</h4><ol class=\"facts\">");
-                for (int k = 0; k < t.discourse().size(); k++) {
-                    h.append("<li>").append(esc(t.discourse().get(k)));
-                    if (k < o.facts().size()) h.append("<pre>").append(esc(o.facts().get(k)[1])).append("</pre>");
-                    h.append("</li>");
-                }
-                h.append("</ol>");
-            } else if (!t.facts().isEmpty()) {
-                h.append("<h4>Statements</h4><ol class=\"facts\">");
-                for (int k = 0; k < t.facts().size(); k++) {
-                    h.append("<li>").append(esc(t.facts().get(k)));
-                    if (k < o.facts().size()) h.append("<pre>").append(esc(o.facts().get(k)[1])).append("</pre>");
-                    h.append("</li>");
-                }
-                h.append("</ol>");
-            }
-            if (!t.answers().isEmpty() || o.answer() != null) {
-                h.append("<h4>Answer</h4><p>expected <b>").append(esc(t.answers().isEmpty() ? "(none given)" : String.join(" or ", t.answers())))
-                 .append("</b> &middot; the prover's answer <b>").append(o.answer() == null ? "not asked" : esc(o.answer())).append("</b></p>");
-            }
-            if (!t.expected().isEmpty()) {
-                h.append("<h4>Expected").append(t.question() ? " conjecture" : "").append("</h4>");
-                for (String e : t.expected()) h.append("<pre>").append(esc(e)).append("</pre>");
-            }
-            h.append("<h4>").append(t.question() ? "The question's conjecture" : "Translation").append("</h4>");
-            if (top == null) h.append("<p class=\"muted\">none</p>");
-            else h.append("<pre>").append(esc(top)).append("</pre><p class=\"muted\">score ")
-                  .append(String.format("%.1f", rs.get(0).score))
-                  .append(rs.get(0).unknownTerms.isEmpty() ? "" : " &middot; new terms: " + esc(String.join(", ", rs.get(0).unknownTerms)))
-                  .append("</p>");
-            if (rs.size() > 1) {
-                h.append("<details class=\"inner\"><summary>Other readings (").append(rs.size() - 1).append(")</summary><ol start=\"2\">");
-                for (int k = 1; k < rs.size(); k++)
-                    h.append("<li").append(k + 1 == o.rank() ? " class=\"hit\"" : "").append("><pre>").append(esc(rs.get(k).kif))
-                     .append("</pre><span class=\"muted\">score ").append(String.format("%.1f", rs.get(k).score))
-                     .append(k + 1 == o.rank() ? " &middot; the expected translation" : "").append("</span></li>");
-                h.append("</ol></details>");
-            }
-            if (!o.rejections().isEmpty()) {
-                h.append("<details class=\"inner\"><summary>ProcessTypes rejections (").append(o.rejections().size())
-                 .append(")</summary><ul class=\"rej\">");
-                for (String r : o.rejections()) h.append("<li>").append(esc(r)).append("</li>");
-                h.append("</ul></details>");
-            }
-            h.append("<p class=\"muted src\">").append(esc(t.file())).append(t.line() > 0 ? ":" + t.line() : "")
-             .append(t.options().isBlank() ? "" : " &middot; options <code>" + esc(t.options()) + "</code>")
-             .append("</p></div></details>\n");
+    }
+
+    //=======================================
+    /**
+     * Write one test's result: a line with its status, sentence and time, which opens to show
+     * the reason, the statements, the answer, the expected and actual translations, the other
+     * readings, the ProcessTypes rejections and where the test is defined. Side effect:
+     * appends to the page.
+     *
+     * @param builder the page being written
+     * @param outcome the outcome
+     * @param index the test's position, for the page's original order
+     * @param maxTime the longest time of a test, for the time bar
+     */
+    private static void result(StringBuilder builder, TestStatus.Outcome outcome, int index, double maxTime) {
+        TestStatus.Test test = outcome.test();
+        List<Parser.Result> readings = outcome.readings();
+        String top = readings.isEmpty() ? null : readings.get(0).kif;
+        String search = (String.join(" ", test.facts()) + " " + test.sentence() + " " + (top == null ? "" : top) + " " + outcome.reason() + " "
+                         + (test.note() == null ? "" : test.note()) + " " + (outcome.answer() == null ? "" : outcome.answer())).toLowerCase();
+        builder.append("<details class=\"res\" data-i=\"").append(index).append("\" data-status=\"").append(outcome.status().name())
+         .append("\" data-cat=\"").append(esc(test.category())).append("\" data-time=\"").append(String.format(Locale.ROOT, "%.3f", outcome.millis()))
+         .append("\" data-text=\"").append(esc(search)).append("\"><summary>")
+         .append("<span class=\"tag ").append(outcome.status().css).append("\">").append(esc(outcome.status().label)).append("</span>")
+         .append("<span class=\"sent\">")
+         .append(test.facts().isEmpty() && test.discourse().isEmpty() ? "" : "<span class=\"muted\">"
+                 + esc(String.join(" ", test.discourse().isEmpty() ? test.facts() : test.discourse())) + " </span>")
+         .append(esc(test.sentence()))
+         .append("<small>").append(esc(test.category())).append(test.note() != null ? " &middot; " + esc(test.note()) : "").append("</small></span>")
+         .append("<span class=\"time\"><span class=\"tbar\"><span style=\"width:")
+         .append(Math.max(1, Math.round(100 * outcome.millis() / maxTime))).append("%\"></span></span>").append(ms(outcome.millis()))
+         .append("</span></summary><div class=\"body\">");
+        if (!outcome.reason().isBlank())
+            builder.append("<p class=\"reason ").append(outcome.status().css).append("\">").append(esc(outcome.reason())).append("</p>");
+        statements(builder, test, outcome);
+        if (!test.answers().isEmpty() || outcome.answer() != null) {
+            builder.append("<h4>Answer</h4><p>expected <b>").append(esc(test.answers().isEmpty() ? "(none given)" : String.join(" or ", test.answers())))
+             .append("</b> &middot; the prover's answer <b>").append(outcome.answer() == null ? "not asked" : esc(outcome.answer())).append("</b></p>");
         }
-        h.append("</div></section></main>\n<script>").append(JS).append("</script></body></html>\n");
-        return h.toString();
+        translations(builder, test, outcome);
+        builder.append("<p class=\"muted src\">").append(esc(test.file())).append(test.line() > 0 ? ":" + test.line() : "")
+         .append(test.options().isBlank() ? "" : " &middot; options <code>" + esc(test.options()) + "</code>")
+         .append("</p></div></details>\n");
     }
 
-    private static Map<String, List<TestStatus.Outcome>> categories(List<TestStatus.Outcome> os) {
-        Map<String, List<TestStatus.Outcome>> m = new LinkedHashMap<>();
-        for (TestStatus.Outcome o : os) m.computeIfAbsent(o.test().category(), k -> new ArrayList<>()).add(o);
-        return m;
+    //=======================================
+    /**
+     * Write the earlier sentences of a discourse test, or the statements of a question test,
+     * each with its translation. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param test the test
+     * @param outcome its outcome
+     */
+    private static void statements(StringBuilder builder, TestStatus.Test test, TestStatus.Outcome outcome) {
+        if (!test.discourse().isEmpty()) {
+            builder.append("<h4>Discourse so far</h4><ol class=\"facts\">");
+            for (int pos = 0; pos < test.discourse().size(); pos++) {
+                builder.append("<li>").append(esc(test.discourse().get(pos)));
+                if (pos < outcome.facts().size()) builder.append("<pre>").append(esc(outcome.facts().get(pos)[1])).append("</pre>");
+                builder.append("</li>");
+            }
+            builder.append("</ol>");
+        } else if (!test.facts().isEmpty()) {
+            builder.append("<h4>Statements</h4><ol class=\"facts\">");
+            for (int pos = 0; pos < test.facts().size(); pos++) {
+                builder.append("<li>").append(esc(test.facts().get(pos)));
+                if (pos < outcome.facts().size()) builder.append("<pre>").append(esc(outcome.facts().get(pos)[1])).append("</pre>");
+                builder.append("</li>");
+            }
+            builder.append("</ol>");
+        }
     }
 
-    private static void card(StringBuilder h, String big, String label, String sub) {
-        h.append("<div class=\"card\"><div class=\"big\">").append(big).append("</div><div class=\"label\">")
+    //=======================================
+    /**
+     * Write a result's expected translations, its translation, its other readings and its
+     * ProcessTypes rejections. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param test the test
+     * @param outcome its outcome
+     */
+    private static void translations(StringBuilder builder, TestStatus.Test test, TestStatus.Outcome outcome) {
+        List<Parser.Result> readings = outcome.readings();
+        String top = readings.isEmpty() ? null : readings.get(0).kif;
+        if (!test.expected().isEmpty()) {
+            builder.append("<h4>Expected").append(test.question() ? " conjecture" : "").append("</h4>");
+            for (String expr : test.expected()) builder.append("<pre>").append(esc(expr)).append("</pre>");
+        }
+        builder.append("<h4>").append(test.question() ? "The question's conjecture" : "Translation").append("</h4>");
+        if (top == null) builder.append("<p class=\"muted\">none</p>");
+        else builder.append("<pre>").append(esc(top)).append("</pre><p class=\"muted\">score ")
+              .append(String.format("%.1f", readings.get(0).score))
+              .append(readings.get(0).unknownTerms.isEmpty() ? "" : " &middot; new terms: " + esc(String.join(", ", readings.get(0).unknownTerms)))
+              .append("</p>");
+        if (readings.size() > 1) {
+            builder.append("<details class=\"inner\"><summary>Other readings (").append(readings.size() - 1).append(")</summary><ol start=\"2\">");
+            for (int pos = 1; pos < readings.size(); pos++)
+                builder.append("<li").append(pos + 1 == outcome.rank() ? " class=\"hit\"" : "").append("><pre>").append(esc(readings.get(pos).kif))
+                 .append("</pre><span class=\"muted\">score ").append(String.format("%.1f", readings.get(pos).score))
+                 .append(pos + 1 == outcome.rank() ? " &middot; the expected translation" : "").append("</span></li>");
+            builder.append("</ol></details>");
+        }
+        if (!outcome.rejections().isEmpty()) {
+            builder.append("<details class=\"inner\"><summary>ProcessTypes rejections (").append(outcome.rejections().size())
+             .append(")</summary><ul class=\"rej\">");
+            for (String rel : outcome.rejections()) builder.append("<li>").append(esc(rel)).append("</li>");
+            builder.append("</ul></details>");
+        }
+    }
+
+    //=======================================
+    /**
+     * Group the outcomes by category.
+     *
+     * @param outcomes the outcomes
+     * @return the outcomes of each category, in order of first appearance
+     */
+    private static Map<String, List<TestStatus.Outcome>> categories(List<TestStatus.Outcome> outcomes) {
+        Map<String, List<TestStatus.Outcome>> map = new LinkedHashMap<>();
+        for (TestStatus.Outcome outcome : outcomes) map.computeIfAbsent(outcome.test().category(), key -> new ArrayList<>()).add(outcome);
+        return map;
+    }
+
+    //=======================================
+    /**
+     * Write one summary card. Side effect: appends to the page.
+     *
+     * @param builder the page being written
+     * @param big the large figure (HTML)
+     * @param label what it is
+     * @param sub a line of detail
+     */
+    private static void card(StringBuilder builder, String big, String label, String sub) {
+        builder.append("<div class=\"card\"><div class=\"big\">").append(big).append("</div><div class=\"label\">")
          .append(esc(label)).append("</div><div class=\"sub\">").append(esc(sub)).append("</div></div>");
     }
 
-    private static String pct(int a, int b) { return Math.round(100.0 * a / b) + "%"; }
-    private static String zero(int n) { return n == 0 ? "<span class=\"muted\">0</span>" : Integer.toString(n); }
+    //=======================================
+    /**
+     * Write a percentage.
+     *
+     * @param part the part
+     * @param whole the whole (not 0)
+     * @return the rounded percentage, with "%"
+     */
+    private static String pct(int part, int whole) { return Math.round(100.0 * part / whole) + "%"; }
 
-    static String ms(double ms) {
-        if (ms >= 10_000) return String.format("%.0f s", ms / 1000);
-        if (ms >= 1000) return String.format("%.1f s", ms / 1000);
-        if (ms >= 10) return String.format("%.0f ms", ms);
-        return String.format("%.1f ms", ms);
+    //=======================================
+    /**
+     * Write a count, greying out zero.
+     *
+     * @param count the count
+     * @return the HTML
+     */
+    private static String zero(int count) { return count == 0 ? "<span class=\"muted\">0</span>" : Integer.toString(count); }
+
+    //=======================================
+    /**
+     * Write a time for the page.
+     *
+     * @param millis the time, in milliseconds
+     * @return "N.N ms", "N ms", "N.N s" or "N s"
+     */
+    static String ms(double millis) {
+        if (millis >= 10_000) return String.format("%.0f s", millis / 1000);
+        if (millis >= 1000) return String.format("%.1f s", millis / 1000);
+        if (millis >= 10) return String.format("%.0f ms", millis);
+        return String.format("%.1f ms", millis);
     }
 
+    //=======================================
+    /**
+     * The median of sorted values.
+     *
+     * @param sorted the values, in ascending order
+     * @return the median, or 0 if there are none
+     */
     private static double median(double[] sorted) { return percentile(sorted, 0.5); }
 
-    private static double percentile(double[] sorted, double q) {
+    //=======================================
+    /**
+     * A percentile of sorted values (the nearest-rank method).
+     *
+     * @param sorted the values, in ascending order
+     * @param fraction the percentile, from 0 to 1
+     * @return the value, or 0 if there are none
+     */
+    private static double percentile(double[] sorted, double fraction) {
         if (sorted.length == 0) return 0;
-        return sorted[Math.min(sorted.length - 1, (int) Math.ceil(q * sorted.length) - 1 < 0 ? 0 : (int) Math.ceil(q * sorted.length) - 1)];
+        return sorted[Math.min(sorted.length - 1, (int) Math.ceil(fraction * sorted.length) - 1 < 0 ? 0 : (int) Math.ceil(fraction * sorted.length) - 1)];
     }
 
-    static String esc(String s) {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    //=======================================
+    /**
+     * Escape text for HTML.
+     *
+     * @param text the text
+     * @return the text with &amp;, &lt;, &gt; and double quotes escaped
+     */
+    static String esc(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    //=======================================
+    /**
+     * Print the command line options of this class.
+     */
+    static void showHelp() {
+
+        System.out.println("StatusPage class: write the HTML page of test results");
+        System.out.println("  options (with a leading '-'):");
+        System.out.println("  h - show this help screen");
+        System.out.println("  d <out.html> - write a demonstration page with two made-up results");
+        System.out.println("  m <milliseconds> - print a time as the page shows it");
+        System.out.println("  (the page of real test results is written by the status command: see TestStatus)");
+    }
+
+    //=======================================
+    /**
+     * Run the command line interface, for use as a utility and for testing: see
+     * {@link #showHelp}.
+     *
+     * @param args the option and its argument; no arguments or -h prints the help
+     * @throws java.io.IOException if the page cannot be written
+     */
+    public static void main(String[] args) throws java.io.IOException {
+
+        if (args == null || args.length < 2 || args[0].equals("-h")) {
+            showHelp();
+            return;
+        }
+        switch (args[0]) {
+            case "-m" -> System.out.println(ms(Double.parseDouble(args[1])));
+            case "-d" -> {
+                List<TestStatus.Outcome> outcomes = TestStatus.demoOutcomes();
+                java.nio.file.Files.writeString(Path.of(args[1]),
+                    html(outcomes, Path.of("sumo.grammar"), "data/ProcessTypes.csv", List.of(Path.of("demo")), 1000, 20));
+                System.out.println("written to " + args[1]);
+            }
+            default -> showHelp();
+        }
     }
 
     private static final String CSS = """
