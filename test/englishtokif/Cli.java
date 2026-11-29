@@ -198,9 +198,25 @@ public final class Cli {
      * @throws IOException if it cannot be started
      */
     public static MockClaude mockClaude(String used, boolean unified) throws IOException {
+        return mockClaude(used, unified, null);
+    }
+
+    //=======================================
+    /**
+     * Start the mock of Anthropic's API on a free port, answering every request with an
+     * error. Side effect: starts a Python process.
+     *
+     * @param used the share of the token budget each reply reports, in turn
+     * @param unified whether to report a subscription's unified headers instead of token limits
+     * @param error "credit" (an account with no credits), "key" (a key that is not valid), or null
+     * @return the running mock, and its address
+     * @throws IOException if it cannot be started
+     */
+    public static MockClaude mockClaude(String used, boolean unified, String error) throws IOException {
         ProcessBuilder builder = new ProcessBuilder("python3", "tools/mock_claude_server.py", "0").redirectErrorStream(true);
         builder.environment().put("MOCK_CLAUDE_USED", used);
         if (unified) builder.environment().put("MOCK_CLAUDE_UNIFIED", "1");
+        if (error != null) builder.environment().put("MOCK_CLAUDE_ERROR", error);
         Process process = builder.start();
         String line = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)).readLine();
         if (line == null || !line.startsWith("listening on ")) {

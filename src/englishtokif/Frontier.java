@@ -536,11 +536,7 @@ public final class Frontier {
             }
             Budget budget = Budget.of(response.headers());
             if (budget != null) lastBudget = budget;
-            if (response.statusCode() / 100 != 2) {
-                String text = response.body();
-                throw new IOException("Anthropic's API answered " + response.statusCode() + ": "
-                                      + text.substring(0, Math.min(300, text.length())));
-            }
+            if (response.statusCode() / 100 != 2) throw new ApiError(response.statusCode(), response.body());
             return text(Json.parse(response.body()));
         }
 
@@ -594,6 +590,79 @@ public final class Frontier {
         @Override public String describe() { return "Claude " + model + " (Anthropic's API at " + url + ")"; }
     }
 
+    /**
+     * An error answer of Anthropic's API, with its status, its error type and message, and an
+     * explanation of what to do: add credits, check the key, or wait.
+     */
+    static final class ApiError extends IOException {
+        final int status;
+        final String type;
+
+        //=======================================
+        /**
+         * Read an error answer.
+         *
+         * @param status the HTTP status
+         * @param body the answer's text: {"type":"error","error":{"type":...,"message":...}}
+         */
+        ApiError(int status, String body) {
+            super(explain(status, field(body, "type"), field(body, "message")));
+            this.status = status;
+            this.type = field(body, "type");
+        }
+
+        //=======================================
+        /**
+         * Read a field of the error object of an answer.
+         *
+         * @param body the answer's text
+         * @param name the field: type or message
+         * @return its value, or "" if the answer is not such JSON
+         */
+        private static String field(String body, String name) {
+            try {
+                return Json.get(Json.parse(body), "error", name) instanceof String text ? text : "";
+            } catch (RuntimeException notJson) {
+                return name.equals("message") ? body.substring(0, Math.min(300, body.length())) : "";
+            }
+        }
+
+        //=======================================
+        /**
+         * Explain an error answer, with what to do about it.
+         *
+         * @param status the HTTP status
+         * @param type the error type, such as invalid_request_error
+         * @param message the API's message
+         * @return the explanation
+         */
+        static String explain(int status, String type, String message) {
+            String what = "Anthropic's API answered " + status + (type.isEmpty() ? "" : " (" + type + ")") + ": " + message;
+            if (message.toLowerCase().contains("credit balance"))
+                return what + " -- the key works, but its account has no API credits: add credits in the Claude Console"
+                       + " (platform.claude.com) under Plans & Billing. A Claude.ai subscription does not pay for API use.";
+            if (status == 401)
+                return what + " -- the API key is not valid: make a new one at " + KEYS_PAGE + " and run Frontier -a";
+            if (status == 403)
+                return what + " -- the key may not use this model or API: check its workspace in the Claude Console";
+            if (status == 404 && type.equals("not_found_error"))
+                return what + " -- check the model name (--frontier-model)";
+            if (status == 429 || status == 529)
+                return what + " -- the API is busy or the rate limit is reached; the local model is used meanwhile";
+            return what;
+        }
+
+        //=======================================
+        /**
+         * Decide whether the error is one of the account or the key, which waiting does not fix.
+         *
+         * @return true for missing credits, a bad key, or a key without permission
+         */
+        boolean accountProblem() {
+            return status == 401 || status == 403 || getMessage().contains("has no API credits");
+        }
+    }
+
     //=======================================
     /**
      * Ask the API for the budget with a minimal request (a few tokens). Side effect: a
@@ -607,7 +676,8 @@ public final class Frontier {
         try {
             claude.send(List.of(new LlmClient.Message("user", "Reply with the word OK.")), 8);
         } catch (IOException error) {
-            if (claude.lastBudget() == null) throw error;       // a rate limited reply still says when the budget resets
+            // a rate limited reply (429) still says how much is used and when it resets; any other error is reported
+            if (!(error instanceof ApiError apiError && apiError.status == 429) || claude.lastBudget() == null) throw error;
         }
         if (claude.lastBudget() == null) throw new IOException("the API's reply has no rate limit headers");
         return claude.lastBudget();
@@ -773,7 +843,8 @@ public final class Frontier {
         System.out.println("  s - say whether Claude is authorized, and where the API key comes from");
         System.out.println("  c [model] - query Claude's token budget, print it with any notice (50%, 75%, 90%) and the");
         System.out.println("      reset time, and print on the last line the model to use: frontier or local (exit");
-        System.out.println("      status 0: frontier; 3: 95% used; 4: not authorized or no key; 5: the query failed)");
+        System.out.println("      status 0: frontier; 3: 95% used; 4: not authorized or no key; 5: the query failed;");
+        System.out.println("      6: the account or key cannot be used, such as an account with no API credits)");
         System.out.println("  n <fraction used> <reset time> - print the notice for a budget (reset: RFC 3339 or seconds)");
         System.out.println("  p [model] \"<message>\" - send one message to Claude, print the reply and the budget");
         System.out.println("  The API's address: ANTHROPIC_BASE_URL (default " + DEFAULT_URL + "); the model's default: "
@@ -846,7 +917,8 @@ public final class Frontier {
      *
      * @param model the model
      * @return the exit status: 0 frontier; 3 the budget is 95% used; 4 not authorized or no
-     *         key; 5 the query failed
+     *         key; 5 the query failed; 6 the account or key cannot be used (no API credits, a
+     *         key that is not valid or has no permission)
      */
     static int check(String model) {
         if (!authorized()) {
@@ -864,9 +936,10 @@ public final class Frontier {
         try {
             budget = query(claude);
         } catch (IOException error) {
-            System.out.println("could not query Claude's token budget: " + error.getMessage() + "; using the local model");
+            System.out.println("could not query Claude's token budget: " + error.getMessage());
+            System.out.println("the local model is used; once that is fixed, Claude is used the next time NL2KIF starts");
             System.out.println("local");
-            return 5;
+            return error instanceof ApiError apiError && apiError.accountProblem() ? 6 : 5;
         }
         System.out.println(budget.describe());
         String notice = notice(budget);
