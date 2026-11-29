@@ -35,6 +35,7 @@ public class Main {
         if (args.length < 2) { usage(); System.exit(1); }
         switch (args[0]) {
             case "build" -> build(args);
+            case "alt-formats" -> AltFormats.run(args);
             case "sync-sigma" -> SigmaSync.syncCommand(args);
             case "kb-check" -> SigmaSync.checkCommand(args);
             case "translate" -> translate(args);
@@ -411,7 +412,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-28.12 (family relations: the N of X, possessives, \"a mother\")";
+    static final String VERSION = "2026-11-28.13 (english-alt.kif: alternate wordings of english_format.kif, checked)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;

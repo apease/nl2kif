@@ -460,6 +460,20 @@ nl2kif> John is a woman.
 
 The statements stay in the sigma-rs database between sessions, until retracted. Chat mode needs sigma-rs with SUMO loaded; `./start.sh --chat` sets that up. `tools/mock_sigma.py` (a toy stand-in for `sumo` with a tiny prover) lets you try the conversation without it: `chat sumo.grammar --sigma tools/mock_sigma.py --sigma-db /tmp/mockdb`.
 
+### Alternate wordings of english_format.kif (data/english-alt.kif)
+
+`data/english-alt.kif` holds 779 alternate format statements for 299 of the relations and functions in SUMO's english_format.kif, in the same markup. For example, for `agent` it adds "%2 carries out %1", "%2 performs %1", "%1 is done by %2" and "%1 is carried out by %2". Each statement is followed by a comment with a sample SUMO statement and its English. A mark says when nl2kif cannot yet parse that wording back.
+
+- **Written from the meaning:** the wordings follow SUMO's documentation and argument types, not only english_format.kif's wording. Some of the originals have their arguments reversed or misnumbered compared with the documentation (`exploits`, `conditionalProbability`, `successorAttribute`, the external-concept relations, `confersRight`).
+- **Checked by generating:** `java -cp build englishtokif.Main alt-formats GRAMMAR CANDIDATES.kif REPORT.tsv` takes a grammar built with the candidate file among its extra files. For each wording it makes SUMO statements with arguments of the relation's types, renders them positive and negated, and parses them back. Each rendering gets a status in the report, comparing the wording with the relation's own templates:
+  - PASS: read back as the same relation;
+  - OTHER:rel: the best reading is another relation with the same arguments, so the wording is ambiguous;
+  - LOWER / WRONG / NONE: read back only lower down, misread, or not read at all;
+  - FN: a function, so it is generated only.
+- **Kept:** the wordings that read naturally and say the same thing, positive and negated, and that do not read as another relation.
+- **domainEnglishFormat.kif too:** `data/domain-alt.kif` does the same for domainEnglishFormat.kif: 2344 wordings for 1182 relations and functions, written from the documentation, since many of that file's wordings are generated from the relation names. The two files are checked the same way.
+- **Not loaded by default:** neither file is part of the grammar. To use it, add `data/english-alt.kif` to the grammar build's extra files.
+
 ### Family relations
 
 Kinship nouns (mother, father, parent, son, daughter, brother, sister, sibling, uncle, aunt, niece, nephew, grandfather, grandmother, grandparent, husband, wife, spouse) are read as the SUMO relations they name. Those take the child (or the other relative) first: `(mother ?CHILD ?MOTHER)`.
