@@ -100,12 +100,15 @@ step "Checking the clone $REPO"
 cd "$REPO"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [ "$BRANCH" != "HEAD" ] || die "the clone is not on a branch (detached HEAD)" "check out a branch first: git checkout main"
-# uncommitted changes to files the zip would overwrite; a file that is already as in the zip
-# (left by an update that stopped before committing) is no conflict
+# uncommitted changes to files the zip would overwrite. No conflict: a file that is already as
+# in the zip, or one that an earlier update copied and did not commit (it stopped, or the build
+# failed): .git/nl2kif-update-copied lists the git hashes of the files it copied
+COPIED_LIST="$REPO/.git/nl2kif-update-copied"
 DIRTY=""
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   cmp -s "$SRC/$f" "$f" 2>/dev/null && continue
+  if [ -f "$COPIED_LIST" ] && [ -f "$f" ] && grep -qxF "$(git hash-object -- "$f") $f" "$COPIED_LIST"; then continue; fi
   DIRTY="${DIRTY:+$DIRTY$'\n'}$f"
 done <<< "$(git status --porcelain --untracked-files=no | sed 's/^...//' | grep -Fxf "$WORK/files" || true)"
 if [ -n "$DIRTY" ] && [ "$FORCE" = 0 ] && [ "$DRY" = 0 ]; then
@@ -147,6 +150,10 @@ for f in ${changed[@]+"${changed[@]}"} ${added[@]+"${added[@]}"}; do
   mv -f "$REPO/$f.update-tmp" "$REPO/$f"
 done
 for s in start.sh build.sh wiki2kif.sh update.sh; do [ -f "$REPO/$s" ] && chmod +x "$REPO/$s"; done
+# note what was copied, until it is committed, so that a rerun after a stop is not refused
+for f in ${changed[@]+"${changed[@]}"} ${added[@]+"${added[@]}"}; do
+  echo "$(git hash-object -- "$REPO/$f") $f"
+done >> "$COPIED_LIST"
 ok "$(( ${#changed[@]} + ${#added[@]} )) files updated"
 
 # ---------------------------------------------------------------- build
@@ -180,6 +187,7 @@ else
   git commit -q -m "$SUBJECT" -m "Applied from $(basename "$ZIP") with update.sh."
   ok "committed $(git log -1 --format='%h')"
 fi
+rm -f "$COPIED_LIST"                    # committed (or already there): nothing is pending
 if [ "$PUSH" = 1 ]; then
   step "Pushing to $(git remote get-url origin 2>/dev/null || echo origin)"
   if [ -n "$(git log "origin/$BRANCH..$BRANCH" --oneline 2>/dev/null)" ] || ! git rev-parse -q --verify "origin/$BRANCH" >/dev/null; then
