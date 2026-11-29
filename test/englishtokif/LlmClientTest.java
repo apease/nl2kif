@@ -35,6 +35,7 @@ public class LlmClientTest {
     @Test public void describe() {
         assertEquals("Ollama qwen at http://localhost:11434\n", Cli.run(LlmClient::main, "-d", "ollama:qwen").out());
         assertTrue(Cli.run(LlmClient::main, "-d", "command:echo hi").out().startsWith("command echo hi"));
+        assertTrue(Cli.run(LlmClient::main, "-d", "claude:claude-sonnet-5-5").out().startsWith("Claude claude-sonnet-5-5 (Anthropic's API"));
     }
 
     //=======================================
@@ -42,6 +43,20 @@ public class LlmClientTest {
     @Test public void chat() {
         Cli.Output output = Cli.run(LlmClient::main, "-c", "command:echo hello there", "Say hello");
         assertEquals(output.toString(), "hello there\n", output.out());
+    }
+
+    //=======================================
+    /**
+     * -c with a claude: specification sends the message to Claude (the mock of Anthropic's API).
+     *
+     * @throws Exception if the mock server cannot be run
+     */
+    @Test public void chatClaude() throws Exception {
+        Path home = Cli.authorizedHome(temp.newFolder("home").toPath());
+        try (Cli.MockClaude mock = Cli.mockClaude("0.1", false)) {
+            Cli.Output output = Cli.runAt(home, mock.url(), "", LlmClient::main, "-c", "claude:claude-sonnet-5-5", "Simplify this.");
+            assertEquals(output.toString(), "John walks to a store.\n", output.out());
+        }
     }
 
     //=======================================

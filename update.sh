@@ -6,7 +6,10 @@
 #   ZIP              the zip to apply (default: the newest ~/Downloads/nl2kif*.zip,
 #                    including browser copies such as "nl2kif (3).zip")
 #   -C DIR           the clone to update (default: $NL2KIF_REPO, else ~/workspace/nl2kif)
-#   -m MESSAGE       the commit message (default: "Update to nl2kif VERSION")
+#   -m MESSAGE       the commit message; the version number is added at its end, as
+#                    "MESSAGE (nl2kif 2026-11-29.2)" (default MESSAGE: the version's own
+#                    description, such as "Claude, the frontier model, as the default
+#                    simplifier", else "Update")
 #   --no-push        commit, but don't push
 #   --no-commit      only update the files and build (no commit, no push)
 #   --test           also run the regression tests after building (./build.sh --test)
@@ -25,6 +28,15 @@
 #      pushed. Your own untracked files, such as .kif output, are left alone.
 
 set -euo pipefail
+# The zip usually holds a new update.sh, which this script copies over itself. bash reads a
+# script as it runs, so the rest of the run would come from the new file at the wrong place
+# ("syntax error near unexpected token"). So the script runs from a copy of itself.
+if [ -z "${NL2KIF_UPDATE_COPY:-}" ]; then
+  NL2KIF_UPDATE_COPY="$(mktemp "${TMPDIR:-/tmp}/nl2kif-update-sh.XXXXXX")"
+  cp "$0" "$NL2KIF_UPDATE_COPY"
+  export NL2KIF_UPDATE_COPY
+  exec bash "$NL2KIF_UPDATE_COPY" "$@"
+fi
 if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' R=$'\e[31m' Y=$'\e[33m' N=$'\e[0m'; else B="" G="" R="" Y="" N=""; fi
 step() { echo "${B}==> $*${N}"; }
 ok()   { echo "    ${G}✓${N} $*"; }
@@ -66,7 +78,7 @@ unzip -tq "$ZIP" >/dev/null 2>&1 || die "$ZIP is not a complete zip file" "downl
 ok "$ZIP ($(du -h "$ZIP" | cut -f1), downloaded $(date -r "$ZIP" '+%Y-%m-%d %H:%M'))"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nl2kif-update.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; rm -f "$NL2KIF_UPDATE_COPY"' EXIT
 unzip -q "$ZIP" -d "$WORK"
 # the zip holds an nl2kif/ folder (or the files directly)
 SRC="$WORK"
@@ -88,8 +100,14 @@ step "Checking the clone $REPO"
 cd "$REPO"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [ "$BRANCH" != "HEAD" ] || die "the clone is not on a branch (detached HEAD)" "check out a branch first: git checkout main"
-# uncommitted changes to files the zip would overwrite
-DIRTY="$(git status --porcelain --untracked-files=no | sed 's/^...//' | grep -Fxf "$WORK/files" || true)"
+# uncommitted changes to files the zip would overwrite; a file that is already as in the zip
+# (left by an update that stopped before committing) is no conflict
+DIRTY=""
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  cmp -s "$SRC/$f" "$f" 2>/dev/null && continue
+  DIRTY="${DIRTY:+$DIRTY$'\n'}$f"
+done <<< "$(git status --porcelain --untracked-files=no | sed 's/^...//' | grep -Fxf "$WORK/files" || true)"
 if [ -n "$DIRTY" ] && [ "$FORCE" = 0 ] && [ "$DRY" = 0 ]; then
   echo "$DIRTY" | sed 's/^/      /' >&2
   die "the clone has uncommitted changes to files the zip replaces (above)" \
@@ -121,8 +139,12 @@ if [ ${#changed[@]} -eq 0 ] && [ ${#added[@]} -eq 0 ]; then ok "no files differ:
 if [ "$DRY" = 1 ]; then echo "${B}dry run:${N} nothing was changed"; exit 0; fi
 for f in ${changed[@]+"${changed[@]}"} ${added[@]+"${added[@]}"}; do
   mkdir -p "$REPO/$(dirname "$f")"
-  cp "$SRC/$f" "$REPO/$f"                     # content only: the clone's own permissions stay
-  if [ -x "$SRC/$f" ]; then chmod +x "$REPO/$f"; fi
+  # a new file put in place with mv, so a program reading the old one (such as this
+  # script's caller) keeps reading the old one; the clone's own permissions stay
+  cp "$SRC/$f" "$REPO/$f.update-tmp"
+  if [ -e "$REPO/$f" ]; then chmod --reference="$REPO/$f" "$REPO/$f.update-tmp" 2>/dev/null || true; fi
+  if [ -x "$SRC/$f" ]; then chmod +x "$REPO/$f.update-tmp"; fi
+  mv -f "$REPO/$f.update-tmp" "$REPO/$f"
 done
 for s in start.sh build.sh wiki2kif.sh update.sh; do [ -f "$REPO/$s" ] && chmod +x "$REPO/$s"; done
 ok "$(( ${#changed[@]} + ${#added[@]} )) files updated"
@@ -149,7 +171,13 @@ if git diff --cached --quiet; then
   ok "nothing to commit: GitHub already has these files"
 else
   git diff --cached --stat | tail -n 1 | sed 's/^/    /'
-  git commit -q -m "${MESSAGE:-Update to nl2kif ${VERSION:-(unversioned)}}" -m "Applied from $(basename "$ZIP") with update.sh."
+  # the version stamp is "NUMBER (DESCRIPTION)": the message first, the version number at its end
+  VERSION_NUMBER="${VERSION%% *}"
+  VERSION_TEXT=""
+  case "$VERSION" in *"("*")"*) VERSION_TEXT="${VERSION#*(}"; VERSION_TEXT="${VERSION_TEXT%)*}" ;; esac
+  SUBJECT="${MESSAGE:-${VERSION_TEXT:-Update}}"
+  [ -n "$VERSION_NUMBER" ] && SUBJECT="$SUBJECT (nl2kif $VERSION_NUMBER)"
+  git commit -q -m "$SUBJECT" -m "Applied from $(basename "$ZIP") with update.sh."
   ok "committed $(git log -1 --format='%h')"
 fi
 if [ "$PUSH" = 1 ]; then

@@ -857,6 +857,7 @@ public final class Chat {
         final List<String> sigmaArgs = new ArrayList<>();
         int timeout = 30, candidates = 5;
         Parser.TenseMode tense = Parser.TenseMode.IGNORE;
+        final Frontier.Settings frontier = new Frontier.Settings();
     }
 
     //=======================================
@@ -895,9 +896,12 @@ public final class Chat {
                                 .processTypes(sheet).namedIndividuals(options.named);
         VampireQa.configure(sigma, options.vampirePath, options.vampireOptions, options.noVampireQa, backend, parser);
         Simplifier simplifier = null;
-        if (options.llmSpec != null)
-            simplifier = new Simplifier(LlmClient.of(options.llmSpec, options.llmUrl, java.time.Duration.ofSeconds(120)), parser,
-                                        Simplifier.loadPrompt(null, options.grammarFile));
+        LlmClient local = options.llmSpec == null ? null : LlmClient.of(options.llmSpec, options.llmUrl, java.time.Duration.ofSeconds(120));
+        LlmClient llm = Frontier.client(options.frontier, local, System.err);    // Claude when authorized, else the local model
+        if (llm != null) {
+            simplifier = new Simplifier(llm, parser, Simplifier.loadPrompt(null, options.grammarFile));
+            System.err.println("simplifying with " + llm.describe());
+        }
         Kb kb = new Kb(options.home.resolve(options.name + ".kif"));
         Chat chat = new Chat(parser, sigma, kb, options.home.resolve("proofs"), simplifier, options.timeout, options.candidates);
         System.err.println("sigma-rs: " + version + " (" + sigma.describe() + ")");
@@ -922,6 +926,11 @@ public final class Chat {
         Options options = new Options();
         options.grammarFile = Path.of(args[1]);
         for (int index = 2; index < args.length; index++) {
+            int frontierWords = options.frontier.parse(args, index);    // --frontier, --no-frontier, --frontier-model ...
+            if (frontierWords > 0) {
+                index += frontierWords - 1;
+                continue;
+            }
             switch (args[index]) {
                 case "--name" -> options.name = args[++index].replaceAll("[^A-Za-z0-9_-]", "_");
                 case "--sigma" -> options.sigmaExe = args[++index];
@@ -956,7 +965,8 @@ public final class Chat {
         System.out.println("  h - show this help screen");
         System.out.println("  c <grammar> [chat options] - start a chat (options: --name NAME, --sigma PATH,");
         System.out.println("      --sigma-db DIR, --prover NAME, --prover-timeout S, --tense MODE,");
-        System.out.println("      --process-types FILE|none, --llm SPEC, --chat-dir DIR)");
+        System.out.println("      --process-types FILE|none, --llm SPEC, --chat-dir DIR, --no-frontier,");
+        System.out.println("      --frontier-model MODEL, --frontier-url URL)");
         System.out.println("  f <chat.kif> - print the statements of a chat's knowledge base file");
         System.out.println("  n <chat.kif> <constant> - print the English name of a constant in a chat's statements");
     }

@@ -27,7 +27,9 @@
  *      {@link englishtokif.Tokenizer}, {@link englishtokif.NamedEntities} and optionally a
  *      {@link englishtokif.ProcessTypes} sheet of case roles.</li>
  *  <li>{@link englishtokif.Simplifier}: rewrites hard sentences with a language model
- *      reached through {@link englishtokif.LlmClient}.</li>
+ *      reached through {@link englishtokif.LlmClient}: by default the frontier model, Claude,
+ *      once the user has authorized it ({@link englishtokif.Frontier}, which also watches its
+ *      token budget and switches to the local model at 95%).</li>
  *  <li>{@link englishtokif.SigmaRs} and {@link englishtokif.VampireQa}: the theorem
  *      provers, with {@link englishtokif.KbFiles} and {@link englishtokif.SigmaSync}
  *      (which knowledge base files the prover is given) and
@@ -59,8 +61,9 @@
  *  <li>sigma-rs, a SUMO reasoning server, which checks formulas and holds the knowledge
  *      base the statements are added to;</li>
  *  <li>the Vampire theorem prover, which proves the conjectures questions become;</li>
- *  <li>a language model (a local Ollama model, an OpenAI-compatible server, or a command),
- *      which simplifies sentences the parser cannot read.</li>
+ *  <li>a language model, which simplifies sentences the parser cannot read: Claude, through
+ *      Anthropic's Messages API over the internet (with the user's authorization), or a local
+ *      one (an Ollama model, an OpenAI-compatible server, or a command).</li>
  * </ul>
  */
 package englishtokif;

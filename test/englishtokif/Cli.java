@@ -44,6 +44,23 @@ public final class Cli {
 
     private static Path miniSumo;
 
+    /**
+     * An empty folder used as NL2KIF's home (the system property nl2kif.home) by every test,
+     * in this process and in the processes it starts, so that the user's own answer about
+     * Claude, and an API key kept in ~/.nl2kif, are never used by the tests.
+     */
+    static final Path HOME;
+
+    static {
+        try {
+            HOME = Files.createTempDirectory("nl2kif-test-home");
+        } catch (IOException error) {
+            throw new ExceptionInInitializerError(error);
+        }
+        System.setProperty("nl2kif.home", HOME.toString());
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> deleteTree(HOME)));
+    }
+
     private Cli() {}
 
     //=======================================
@@ -107,8 +124,30 @@ public final class Cli {
      * @throws InterruptedException if the wait is interrupted
      */
     public static Output fork(String input, String className, String... args) throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                                                       "-cp", System.getProperty("java.class.path"), "englishtokif." + className));
+        return fork(java.util.Map.of(), input, className, args);
+    }
+
+    //=======================================
+    /**
+     * Run a class's main method in a new Java process with some system properties (and
+     * nl2kif.home set to {@link #HOME} unless they set it), with this process's class path,
+     * in the project's folder.
+     *
+     * @param properties the system properties, such as nl2kif.anthropic.url
+     * @param input the standard input
+     * @param className the class, without its package (Main, Chat ...)
+     * @param args its arguments
+     * @return what it printed, and its exit status
+     * @throws IOException if the process cannot be run, or runs for more than five minutes
+     * @throws InterruptedException if the wait is interrupted
+     */
+    public static Output fork(java.util.Map<String, String> properties, String input, String className, String... args)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+        java.util.Map<String, String> props = new java.util.TreeMap<>(properties);
+        props.putIfAbsent("nl2kif.home", HOME.toString());
+        props.forEach((key, value) -> command.add("-D" + key + "=" + value));
+        command.addAll(List.of("-cp", System.getProperty("java.class.path"), "englishtokif." + className));
         command.addAll(List.of(args));
         Path outFile = Files.createTempFile("nl2kif-test", ".out"), errFile = Files.createTempFile("nl2kif-test", ".err");
         try {
@@ -141,6 +180,75 @@ public final class Cli {
         for (String line : text.split("\n", -1))
             if (!line.startsWith("Picked up ")) out.append(line).append('\n');
         return out.toString().strip();
+    }
+
+    /** A running mock of Anthropic's API (tools/mock_claude_server.py), stopped when closed. */
+    public record MockClaude(Process process, String url) implements AutoCloseable {
+        @Override public void close() { process.destroy(); }
+    }
+
+    //=======================================
+    /**
+     * Start the mock of Anthropic's API on a free port. Side effect: starts a Python process.
+     *
+     * @param used the share of the token budget each reply reports, in turn (the last
+     *        repeats), such as "0.55,0.8,0.97"
+     * @param unified whether to report a subscription's unified headers instead of token limits
+     * @return the running mock, and its address
+     * @throws IOException if it cannot be started
+     */
+    public static MockClaude mockClaude(String used, boolean unified) throws IOException {
+        ProcessBuilder builder = new ProcessBuilder("python3", "tools/mock_claude_server.py", "0").redirectErrorStream(true);
+        builder.environment().put("MOCK_CLAUDE_USED", used);
+        if (unified) builder.environment().put("MOCK_CLAUDE_UNIFIED", "1");
+        Process process = builder.start();
+        String line = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)).readLine();
+        if (line == null || !line.startsWith("listening on ")) {
+            process.destroy();
+            throw new IOException("the mock Claude server did not start: " + line);
+        }
+        return new MockClaude(process, "http://127.0.0.1:" + line.substring("listening on ".length()).strip());
+    }
+
+    //=======================================
+    /**
+     * Make a folder to use as NL2KIF's home in which Claude is authorized and an API key kept
+     * (a made-up one, which the mock accepts). Side effect: writes the two files.
+     *
+     * @param dir the folder
+     * @return the folder
+     * @throws IOException if the files cannot be written
+     */
+    public static Path authorizedHome(Path dir) throws IOException {
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("frontier.properties"), "provider=claude\nmodel=claude-sonnet-5-5\nauthorized=yes\n");
+        Files.writeString(dir.resolve("anthropic-api-key"), "sk-ant-test-key\n");
+        return dir;
+    }
+
+    //=======================================
+    /**
+     * Run a main method in this process with NL2KIF's home and the API's address set (and
+     * restored afterwards). Side effect: the system properties nl2kif.home and
+     * nl2kif.anthropic.url are set while it runs.
+     *
+     * @param home NL2KIF's home
+     * @param url the API's address, or null
+     * @param input the standard input
+     * @param main the main method
+     * @param args its arguments
+     * @return what it printed
+     */
+    public static synchronized Output runAt(Path home, String url, String input, MainMethod main, String... args) {
+        String oldUrl = System.getProperty("nl2kif.anthropic.url");
+        System.setProperty("nl2kif.home", home.toString());
+        if (url != null) System.setProperty("nl2kif.anthropic.url", url);
+        try {
+            return runWithInput(input, main, args);
+        } finally {
+            System.setProperty("nl2kif.home", HOME.toString());
+            if (oldUrl == null) System.clearProperty("nl2kif.anthropic.url"); else System.setProperty("nl2kif.anthropic.url", oldUrl);
+        }
     }
 
     //=======================================
