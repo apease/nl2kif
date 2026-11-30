@@ -3,7 +3,7 @@
 
 \section{The grammar}
 
-The grammar is a deterministic word graph (a trie) compiled from every SUMO \texttt{format} template, plus a lexicon of term phrases and SUMO's taxonomy. The full SUMO build has 1,828 templates, 11,470 states, 162,285 term phrases and 58,115 typed terms. The graph only covers relation and function templates; copulas, events, connectives and time phrases are coded in \texttt{Parser} (section 4).
+The grammar is a deterministic word graph (a trie) compiled from every SUMO \texttt{format} template, plus a lexicon of term phrases and SUMO's taxonomy. The full SUMO build has 1,828 templates, 11,470 states, 162,285 term phrases and 58,115 typed terms. The graph only covers relation and function templates; copulas, events, connectives and time phrases are coded in \texttt{Parser} (section 4). Section 3.6 places the whole among grammar formalisms.
 
 \subsection{Template syntax}
 
@@ -100,3 +100,44 @@ Template words are written in the present tense (\texttt{is}, \texttt{owns}, \te
 \subsection{File format}
 
 \texttt{sumo.\allowbreak{}grammar} is UTF-8, tab-separated, one record per line. The first line is \texttt{SUMO-GRAMMAR\textbackslash{}t1}. Record kinds (count in the SUMO build): \texttt{TERM} (185,283 lexicon entries with priors), \texttt{WORDNET} (51,528 senses), \texttt{INSTANCE}, \texttt{SUBCLASS}, \texttt{SUBATTRIBUTE}, \texttt{SUBRELATION}, \texttt{DOMAIN}, \texttt{DOMAINSUB}, \texttt{RANGE}, \texttt{RANGESUB} (taxonomy), \texttt{TEMPLATE} (1,828), \texttt{STATE} (11,470), \texttt{EDGE}, \texttt{ACCEPT}, \texttt{EXCEPTION} (irregular forms), \texttt{NAME} (first names), \texttt{KBOPTION} (build options, the SUMO directory) and \texttt{KBFILE} (role, file, CRC of each knowledge-base file the grammar was built from; used by \texttt{kb-check} and \texttt{Sigma\allowbreak{}Sync}). Treat it as opaque: build it with \texttt{Grammar.\allowbreak{}save} or \texttt{nl2kif\ build}, read it with \texttt{Grammar.\allowbreak{}load}. The Java and Rust builds write identical files.
+
+\subsection{Grammar class}
+
+NL2KIF's grammar is a weighted, lexicalized, context-free semantic grammar, parsed by memoized top-down search over token spans: a chart parser with beam pruning. It is not LR(k) and not a unification grammar such as HPSG.
+
+Each \texttt{format} template is a rule whose right-hand side mixes literal words and typed argument slots:
+
+\begin{verbatim}
+part → NP "is" "a" "part" "of" NP
+\end{verbatim}
+
+The template graph (3.2) is these rules with shared prefixes. Each slot is a recursive noun-phrase parse (\texttt{read\allowbreak{}Term}), which may contain function templates up to \texttt{max\allowbreak{}Function\allowbreak{}Depth}. \texttt{Parser} adds a hand-coded sentence grammar over the same spans: ``if \ldots{} then'', ``or'', ``and'', time phrases, the copula and event clauses (4.2). Structurally the whole is context-free: nonterminals over spans, combined by rules.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2540}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.0952}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.6508}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Formalism
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Fits?
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Why
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+LR, LR(k), LALR & No & LR needs a deterministic shift-reduce table and yields one parse. NL2KIF keeps ambiguity on purpose: every split point of every slot is tried, up to \texttt{BEAM\ =\ 8} readings per span are kept, and readings are ranked by score, not rejected. \\
+HPSG, LFG and other unification grammars & No & No typed feature structures, no unification, no lexical sign hierarchy. \\
+Weighted CFG & Yes & Readings carry additive scores: word matches, lexicon priors, taxonomy fit (4.4). The scores are heuristic, not probabilities. \\
+Attribute grammar (restricted) & Partly & Two finite features ride along a parse: the tense bitmask (3.3) and argument types checked against SUMO's taxonomy, mostly as soft score terms. Both have finitely many values, so they could be compiled into nonterminals: the grammar stays context-free. \\
+Semantic grammar / controlled natural language & Yes & The rules are domain relations, not syntactic categories, and each reading carries its meaning: a discourse representation structure (DRS) rendered to SUO-KIF at the end (4.5). \\
+\end{longtable}
+
+Not everything is grammar. Pre-passes rewrite some sentences with regular expressions before span parsing: appositions (``John, a carpenter, \ldots{}''), possessive and kinship phrasings (``John's mother is Mary''), and modal frames (\texttt{parse} and \texttt{parse0}, 4.1).
+
+Closest relatives: controlled-natural-language parsers such as Attempto Controlled English (ACE), whose definite clause grammar (DCG) also maps to DRSs. NL2KIF's rules are not hand-written: they are SUMO's own English generation templates, run in reverse.
+
+Cost. Worst case it is that of a CKY-style chart parser over the same rules, polynomial in sentence length; a template with k slots over a span of m tokens can try $O(m^k)$ splits. Pruning keeps it small: \texttt{can\allowbreak{}Follow} stops a walk the next token cannot continue, \texttt{reaches\allowbreak{}Relation} / \texttt{reaches\allowbreak{}Function} prune dead branches, and each span is computed once per call (\texttt{memo}). Typical sentences of 5--15 tokens parse in 2--12 ms.

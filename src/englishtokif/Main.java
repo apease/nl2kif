@@ -706,7 +706,7 @@ public class Main {
     }
 
     /** This version of NL2KIF: printed by --version and in .kif files, to tell an old build from a new one. */
-    static final String VERSION = "2026-11-30.1 (developer's manual in doc/, as LaTeX and PDF)";
+    static final String VERSION = "2026-11-30.2 (developer's manual: the grammar's formal class, section 3.6)";
 
     /** The .kif file being written (--kif-out), or null. */
     static KifOut kifOut;
