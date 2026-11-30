@@ -59,7 +59,7 @@ Readings of \texttt{{[}\allowbreak{}i,\allowbreak{}\ j)}
 \texttt{A\ i:j:depth} & \texttt{read\allowbreak{}Term} & Noun-phrase terms: pronouns, deictics, first names, named entities, numbers, \texttt{?VAR}, lexicon phrases, determiners + nouns, possessives, function templates (depth + 1) \\
 \end{longtable}
 
-Cost. The number of spans is O(n²). An argument slot tries every split point, so a template walk over a span of length m with k slots is O(m\^{}k) before pruning; three things keep this small: \texttt{can\allowbreak{}Follow} (the next token must be able to start the next edge), \texttt{reaches\allowbreak{}Relation}/\texttt{reaches\allowbreak{}Function} pruning, and the per-span memo. Typical sentences of 5--15 tokens parse in 2--12 ms.
+Cost. The number of spans is $O(n^2)$. An argument slot tries every split point, so a template walk over a span of length m with k slots is $O(m^k)$ before pruning; three things keep this small: \texttt{can\allowbreak{}Follow} (the next token must be able to start the next edge), \texttt{reaches\allowbreak{}Relation}/\texttt{reaches\allowbreak{}Function} pruning, and the per-span memo. Typical sentences of 5--15 tokens parse in 2--12 ms.
 
 \subsection{Event clauses and case roles}
 
