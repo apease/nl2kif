@@ -1,0 +1,93 @@
+classDiagram
+  direction TB
+  class Grammar {
+    +State root
+    +Taxonomy taxonomy
+    +load(Path)$ Grammar
+    +fromReader(KifReader)$ Grammar
+    +save(Path)
+    +addAll(KifReader)
+    +addTemplate(Template) boolean
+    +addTerm(String symbol, String phrase, double prior)
+    +preferTerm(String symbol, String phrase, double prior)
+    +lookupTerm(String key) List~String~
+    +wordNetSenses(char pos, String lemma) List~WnSense~
+    +exceptionBases(char pos, String form) List~String~
+    +addDefaultPhrases() int
+    +computeReach()
+    +templates() List~Template~
+    +states() List~State~
+    +kbFiles() List~KbFiles.Entry~
+  }
+  class State {
+    +int id
+    +Map~String,State~ edges
+    +List~Accept~ accepts
+    ~boolean reachesFunction
+    ~boolean reachesRelation
+    +isAccepting() boolean
+    +hasArgEdge() boolean
+  }
+  class Accept {
+    +String relation
+    +boolean negated
+    +int arity
+    +String template
+    +boolean wordless
+    +isFunction() boolean
+  }
+  class WnSense {
+    <<record>>
+    +String term
+    +char mark
+    +double prior
+    +long frames
+  }
+  class Template {
+    +String language
+    +String relation
+    +String source
+    +expand(boolean negated) List~Element~
+    +arity() int
+    +hasNegatedForm() boolean
+    +isFunction() boolean
+    +isSupported() boolean
+  }
+  class Element {
+    +String word
+    +int arg
+    +String suffix
+    +String delim
+    +isArg() boolean
+    +isList() boolean
+    +label() String
+  }
+  class Taxonomy {
+    +isSubclass(String, String) boolean
+    +isInstance(String, String) boolean
+    +classesOf(String) Set~String~
+    +domain(String rel, int arg) String
+    +range(String fn) String
+    +fit(String rel, int arg, String c, String inst, String sub) int
+  }
+  class KifReader {
+    +KifReader(Predicate~String~ languageFilter)
+    +read(Path) KifReader
+    +readString(String, String) KifReader
+    +List~Template~ templates
+    +List~TermFormat~ terms
+    +List~String~ warnings
+  }
+  class WordNet {
+    +load(Path dir, Grammar)$ Stats
+  }
+  Grammar *-- "1..*" State : states
+  State *-- "0..*" Accept
+  State --> "0..*" State : edges[label]
+  Grammar *-- "1" Taxonomy
+  Grammar o-- "0..*" Template
+  Grammar *-- "0..*" WnSense : wordnet[pos][lemma]
+  Template *-- "1..*" Element : expand()
+  KifReader ..> Template : creates
+  Grammar ..> KifReader : addAll
+  WordNet ..> Grammar : adds senses

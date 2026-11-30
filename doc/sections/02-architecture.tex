@@ -1,0 +1,74 @@
+% Architecture
+% Generated from the NL2KIF Developer's Manual.
+
+\section{Architecture}
+
+Three layers: the grammar (built once, read-only afterwards), the parser (one instance per thread, mutable per-call state), and the reasoning and language-model adapters (thin wrappers over external processes and HTTP). Visibility matters for embedding: classes marked \texttt{«package»} below are package-private and reachable only from code in package \texttt{englishtokif} (see section 8).
+
+\subsection{Grammar model}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.0\linewidth,height=0.8\textheight,keepaspectratio]{figures/class-grammar}
+\caption{UML class diagram: the grammar model.}\label{fig:class-grammar}
+\end{figure}
+
+\begin{itemize}
+\tightlist
+\item
+  \texttt{Grammar} is effectively immutable after \texttt{load}; \texttt{Main.\allowbreak{}load\allowbreak{}Grammar} additionally calls \texttt{prefer\allowbreak{}Term} for each row of \texttt{data/\allowbreak{}word-preferences.\allowbreak{}csv}. It is not safe to share between threads that parse concurrently: \texttt{Taxonomy} fills two lazy \texttt{Hash\allowbreak{}Map} caches (\texttt{superclasses}, \texttt{classes\allowbreak{}Of}) during parsing (see 9.3).
+\item
+  \texttt{State.\allowbreak{}edges} is keyed by \texttt{Element.\allowbreak{}label(\allowbreak{})}: a lower-case template word (\texttt{"part"}), an argument slot (\texttt{"\%1"}), or a list slot (\texttt{"\%*1\textbar{},\allowbreak{}"}).
+\item
+  \texttt{lexicon}: phrase key (lower-case tokens joined by single spaces) → symbols in preference order; \texttt{priors} scores each (phrase, symbol) pair.
+\end{itemize}
+
+\subsection{Parser and its results}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth,height=0.8\textheight,keepaspectratio]{figures/class-parser}
+\caption{UML class diagram: the parser and its results.}\label{fig:class-parser}
+\end{figure}
+
+\begin{itemize}
+\tightlist
+\item
+  \texttt{Box} is a discourse representation structure: referents (\texttt{Ref}, each a variable with a class and a quantifier \texttt{DEF\ \textbar{}\ EXISTS\ \textbar{}\ SOME\ \textbar{}\ EVERY\ \textbar{}\ NO\ \textbar{}\ FEW}) plus conditions. Rendering (section 4.4) turns it into quantified SUO-KIF.
+\item
+  \texttt{Result.\allowbreak{}heads} maps output variables to the English head word they came from (\texttt{?W} → \texttt{walks}); \texttt{Discourse} uses it to label referents.
+\end{itemize}
+
+\subsection{Reasoning, language models and I/O}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.0\linewidth,height=0.8\textheight,keepaspectratio]{figures/class-reasoning}
+\caption{UML class diagram: reasoning, language models and I/O.}\label{fig:class-reasoning}
+\end{figure}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1525}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.6949}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1525}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Class
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Role
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Talks to
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{Sigma\allowbreak{}Rs} & Runs the \texttt{sumo} CLI per call (\texttt{validate}, \texttt{audit\ -\/-json}, \texttt{load}, \texttt{ask}); parses its text/JSON output & sigma-rs process \\
+\texttt{Vampire\allowbreak{}Qa} & Writes the TPTP problem via \texttt{sumo\ ask\ -k}, runs Vampire with \texttt{-\/-question\_\allowbreak{}answering\ answer\_\allowbreak{}literal}, maps answers and Skolem constants back to KIF & Vampire process \\
+\texttt{Questions} & Question → declarative candidates with a variable (``Who owns a car?'' → ``?WHO owns a car'') → conjecture & \texttt{Parser} \\
+\texttt{Answerer} & Tries each reading's conjecture, then the negation for yes/no & \texttt{Sigma\allowbreak{}Rs} \\
+\texttt{Discourse} & Pronoun resolution over earlier sentences' DRSs & \texttt{Parser}, \texttt{Grammar} \\
+\texttt{Frontier} & Frontier model LLM authorization, API key, token budget; wraps Frontier model LLM and a local model in \texttt{Budgeted} & Anthropic Messages API \\
+\texttt{Kif\allowbreak{}Out}, \texttt{Transcript} & \texttt{.\allowbreak{}kif} output file; transcript of translations with user verdicts & files \\
+\texttt{Main}, \texttt{Chat}, \texttt{Test\allowbreak{}Status} & Command-line front ends & everything above \\
+\end{longtable}

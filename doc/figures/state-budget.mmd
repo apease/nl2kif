@@ -1,0 +1,16 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Frontier_0
+  Frontier_0 --> Frontier_50 : used >= 50% / print notice
+  Frontier_50 --> Frontier_75 : used >= 75% / notice
+  Frontier_75 --> Frontier_90 : used >= 90% / notice
+  Frontier_0 --> Local : used >= 95% / notice, localUntil = reset
+  Frontier_50 --> Local : used >= 95%
+  Frontier_75 --> Local : used >= 95%
+  Frontier_90 --> Local : used >= 95%
+  Frontier_50 --> Frontier_0 : used drops below the noticed level (budget reset)
+  Frontier_75 --> Frontier_0 : budget reset
+  Frontier_90 --> Frontier_0 : budget reset
+  Local --> Frontier_0 : now >= localUntil / "budget has reset" notice
+  Frontier_0 --> FallbackCall : FrontierLlm call fails and local != null
+  FallbackCall --> Frontier_0 : reply from local; next call tries Frontier model LLM again

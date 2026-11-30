@@ -1,0 +1,14 @@
+stateDiagram-v2
+  direction LR
+  [*] --> CheckInput
+  CheckInput --> Done_Original : AUTO and no problems
+  CheckInput --> Ask : ALWAYS, or AUTO with problems
+  Ask --> Done_Best : model error or empty reply
+  Ask --> Done_Best : reply repeats an earlier rewrite (model stuck)
+  Ask --> CheckRewrite : reply (cleaned: quotes, "Output:", think tags removed)
+  CheckRewrite --> Done_Best : no problems
+  CheckRewrite --> Feedback : problems, attempts left
+  CheckRewrite --> Done_Best : problems, maxAttempts reached
+  Feedback --> Ask : append reply + problem list to the conversation
+  Done_Original --> [*]
+  Done_Best --> [*] : chosen = fewest problems, ties by score; the input if no rewrite is better

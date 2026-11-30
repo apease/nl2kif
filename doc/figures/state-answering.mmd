@@ -1,0 +1,22 @@
+stateDiagram-v2
+  direction LR
+  [*] --> NextReading
+  NextReading --> AskWhen : WHEN reading has a during-conjecture
+  AskWhen --> Value : PROVED with ?CLASS or a named ?WHEN
+  AskWhen --> AskReading : otherwise
+  NextReading --> AskReading : otherwise
+  AskReading --> Yes : PROVED and YES_NO
+  AskReading --> Value : PROVED and WH / WHEN (bindings, Skolem constants described)
+  AskReading --> Error : ERROR / INPUT_ERROR
+  AskReading --> NextReading : TIMEOUT (noted) / UNKNOWN / DISPROVED, more readings
+  AskReading --> AskOpposite : no reading proved, YES_NO
+  AskReading --> Unknown : no reading proved, WH / WHEN
+  AskOpposite --> No : (not BODY) PROVED
+  AskOpposite --> Unknown : otherwise
+  Unknown --> Timeout : some ask timed out
+  Yes --> [*]
+  No --> [*]
+  Value --> [*]
+  Unknown --> [*]
+  Timeout --> [*]
+  Error --> [*]

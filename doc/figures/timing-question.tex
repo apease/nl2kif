@@ -1,0 +1,18 @@
+% UML timing diagram: answering one WH question with Vampire configured, not to scale.
+\begin{tikzpicture}
+  \foreach \t in {1.2,3.2,4.2,5.6,8.8} {\tdguide{\t}{7}}
+  \tdphase{0}{1.2}{rewrite}
+  \tdphase{1.2}{3.2}{parse candidates}
+  \tdphase{3.2}{4.2}{facts file}
+  \tdphase{4.2}{5.6}{TPTP problem}
+  \tdphase{5.6}{8.8}{prove (up to timeout)}
+  \tdphase{8.8}{10}{answer}
+  \tdlane{0}{host code}{}{0/0.25,9.75/10}
+  \tdlane{1}{\texttt{Questions}}{rewrite, readings}{0.25/3.2}
+  \tdlane{2}{\texttt{Parser}}{one parse per form}{1.4/2.1,2.4/3}
+  \tdlane{3}{\texttt{Answerer}}{}{3.2/9.75}
+  \tdlane{4}{\texttt{SigmaRs.ask}}{via \texttt{VampireQa}}{4.2/8.9}
+  \tdlane{5}{\texttt{sumo} process}{\texttt{ask -k problem.p}}{4.3/5.5}
+  \tdlane{6}{\texttt{vampire} process}{\texttt{answer\_literal}}{5.7/8.7}
+  \draw[-latex,black!50] (0,-6.35) -- (10*\tdunit,-6.35) node[below left,font=\scriptsize,text=black!60] {time};
+\end{tikzpicture}

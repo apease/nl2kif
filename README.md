@@ -1090,6 +1090,14 @@ grammar recording its SUMO files build one from `tiny.kif` in a temporary folder
 `test/englishtokif/Cli.java` runs a class's `main` (in the test's own process, or in a new
 one for commands that end the process) and captures what it prints.
 
+## Developer's manual: doc/
+
+`doc/main.pdf` is the developer's manual: the architecture with UML class diagrams, the
+grammar and its state transition graph, the parsing and question-answering algorithms with
+UML timing diagrams, the API in enough detail to use NL2KIF as a component, embedding
+examples, and an appendix on the Rust version (nl2kif-rs). Its LaTeX sources are beside it:
+`make -C doc` rebuilds the PDF with pdfLaTeX; `doc/README.md` lists the files.
+
 ## Files
 
 Every Java class has its own command line, for use as a utility and for testing.
@@ -1137,6 +1145,7 @@ package as a whole (`javadoc -d doc -package src/englishtokif/*.java` makes the 
 | `ProcessTypes` | Loads a ProcessTypes spreadsheet and finds the rows that govern a process. |
 | `data/ProcessTypes.csv` | The completed ProcessTypes spreadsheet: 2,501 rows for 1,629 processes. The default for `--process-types`. |
 | `data/PrepositionRules.csv` | The general preposition rules the translator applies to phrases a row does not name. |
+| `doc/` | The developer's manual: `main.pdf`, and its LaTeX sources (`main.tex`, `sections/`, `figures/`; `make -C doc`). |
 | `run-tests.sh`, `test/` | The unit tests (see "Unit tests" above): a JUnit test class per class, their support code, and their data. |
 | `lib/` | JUnit 4.13.2 and Hamcrest 1.3, for the unit tests (Eclipse Public License 1.0 and BSD licenses). |
 
