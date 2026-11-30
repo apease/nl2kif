@@ -1,0 +1,179 @@
+% The Rust implementation (nl2kif-rs)
+% Generated from the NL2KIF Developer's Manual.
+
+\section{The Rust implementation (nl2kif-rs)}
+
+nl2kif-rs is a line-by-line port of the Java package to Rust (std only, no crates, Rust 1.82+). It produces byte-identical grammar files and identical translations, scores, answers and logs on the test suites (220 problems, 2,340 template round trips, 2,932 batch sentences). Everything in sections 3--6 applies unchanged; this appendix gives the differences a developer needs.
+
+\subsection{Crate layout and build}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.1167}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.8833}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Value
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Package & \texttt{nl2kif} (version 2026.11.29), \texttt{Cargo.\allowbreak{}toml} with no dependencies \\
+Library target & \texttt{nl2kif} (\texttt{src/\allowbreak{}lib.\allowbreak{}rs}): every module is public \\
+Binary target & \texttt{nl2kif} (\texttt{src/\allowbreak{}main.\allowbreak{}rs}): the command line; \texttt{nl2kif\ CLASS\ -h} per module \\
+Build & \texttt{cargo\ build\ -\/-release} (44 s clean, LTO) or \texttt{.\allowbreak{}/\allowbreak{}build.\allowbreak{}sh} \\
+Example & \texttt{examples/\allowbreak{}embed.\allowbreak{}rs}: \texttt{cargo\ run\ -\/-release\ -\/-example\ embed\ -\/-\ sumo.\allowbreak{}grammar\ {[}\allowbreak{}SIGMA\_\allowbreak{}EXE\ DB{]}} \\
+Tests & \texttt{.\allowbreak{}/\allowbreak{}run-tests.\allowbreak{}sh}: 160 tests, one file \texttt{tests/\allowbreak{}MODULE.\allowbreak{}rs} per module \\
+\end{longtable}
+
+Use it from another crate with a path or git dependency:
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\KeywordTok{[dependencies]}
+\DataTypeTok{nl2kif} \OperatorTok{=} \OperatorTok{\{ }\DataTypeTok{path}\OperatorTok{ =} \StringTok{"../nl2kif{-}rs"}\OperatorTok{ \}}
+\end{Highlighting}
+\end{Shaded}
+
+\subsection{Class-to-module map}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2712}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4068}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3220}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Java
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Rust
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Notes
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{Grammar}, \texttt{Grammar.\allowbreak{}State}, \texttt{Accept}, \texttt{Wn\allowbreak{}Sense} & \texttt{grammar::\{Grammar,\allowbreak{}\ State,\allowbreak{}\ Accept,\allowbreak{}\ Wn\allowbreak{}Sense\}} & \texttt{Grammar::load(\allowbreak{}\&Path)\ -\textgreater{}\ Result\textless{}Grammar,\allowbreak{}\ String\textgreater{}} \\
+\texttt{Main.\allowbreak{}load\allowbreak{}Grammar}, \texttt{load\allowbreak{}Process\allowbreak{}Types}, \texttt{sigma\allowbreak{}Problems} & \texttt{main\_\allowbreak{}cmd::\{load\_\allowbreak{}grammar,\allowbreak{}\ load\_\allowbreak{}process\_\allowbreak{}types\}}, \texttt{translate::sigma\_\allowbreak{}problems} & public in Rust \\
+\texttt{Parser}, \texttt{Parser.\allowbreak{}Result}, \texttt{Tense\allowbreak{}Mode} & \texttt{parser::\{Parser,\allowbreak{}\ Parse\allowbreak{}Result,\allowbreak{}\ Tense\allowbreak{}Mode\}} & \texttt{Tense\allowbreak{}Mode::\{Ignore,\allowbreak{}\ Now,\allowbreak{}\ Clock\}} \\
+\texttt{Template}, \texttt{Template.\allowbreak{}Element} & \texttt{template::\{Template,\allowbreak{}\ Element\}} & \\
+\texttt{Taxonomy}, \texttt{Kif\allowbreak{}Reader}, \texttt{Tokenizer}, \texttt{Word\allowbreak{}Net}, \texttt{Named\allowbreak{}Entities} & \texttt{taxonomy}, \texttt{kif\_\allowbreak{}reader}, \texttt{tokenizer}, \texttt{word\_\allowbreak{}net}, \texttt{named\_\allowbreak{}entities} & snake\_case modules \\
+\texttt{Process\allowbreak{}Types} & \texttt{process\_\allowbreak{}types::Process\allowbreak{}Types} & pass as \texttt{Option\textless{}Rc\textless{}Process\allowbreak{}Types\textgreater{}\textgreater{}} \\
+\texttt{Simplifier} & \texttt{simplifier::\{Simplifier,\allowbreak{}\ Mode,\allowbreak{}\ Outcome,\allowbreak{}\ Attempt,\allowbreak{}\ Parsed\}} & \texttt{process(\allowbreak{}\&mut\ Parser,\allowbreak{}\ \&str)}: the parser is an argument, not a field \\
+\texttt{Llm\allowbreak{}Client} (interface) & \texttt{llm\_\allowbreak{}client::\{Llm\allowbreak{}Client\ (\allowbreak{}trait),\allowbreak{}\ Message,\allowbreak{}\ Llm\allowbreak{}Error,\allowbreak{}\ of\}} & \texttt{of(\allowbreak{}spec,\allowbreak{}\ Option\textless{}\&str\textgreater{},\allowbreak{}\ Duration)\ -\textgreater{}\ Result\textless{}Box\textless{}dyn\ Llm\allowbreak{}Client\textgreater{},\allowbreak{}\ String\textgreater{}} \\
+\texttt{Sigma\allowbreak{}Rs} and its records & \texttt{sigma\_\allowbreak{}rs::\{Sigma\allowbreak{}Rs,\allowbreak{}\ Validation,\allowbreak{}\ Consistency,\allowbreak{}\ Verdict,\allowbreak{}\ Ask\allowbreak{}Result,\allowbreak{}\ Answer,\allowbreak{}\ Output,\allowbreak{}\ Sigma\allowbreak{}Settings\}} & \texttt{Ask\allowbreak{}Result.\allowbreak{}bindings} is \texttt{Vec\textless{}(\allowbreak{}String,\allowbreak{}\ String)\textgreater{}} in prover order \\
+\texttt{Vampire\allowbreak{}Qa}, \texttt{Questions}, \texttt{Answerer}, \texttt{Discourse} & \texttt{vampire\_\allowbreak{}qa}, \texttt{questions}, \texttt{answerer}, \texttt{discourse} & public in Rust: no facade needed \\
+\texttt{Frontier}, \texttt{Budgeted} & \texttt{frontier::\{Settings,\allowbreak{}\ client,\allowbreak{}\ Claude,\allowbreak{}\ Budget\}} & \texttt{client(\allowbreak{}\&Settings,\allowbreak{}\ Option\textless{}Box\textless{}dyn\ Llm\allowbreak{}Client\textgreater{}\textgreater{})}; notices go to stderr \\
+\texttt{Kif\allowbreak{}Out}, \texttt{Transcript}, \texttt{Kif\allowbreak{}Compare}, \texttt{Json} & \texttt{kif\_\allowbreak{}out}, \texttt{transcript}, \texttt{kif\_\allowbreak{}compare}, \texttt{json} & \\
+(Java library behaviour) & \texttt{jre::\{jmap,\allowbreak{}\ jfmt,\allowbreak{}\ regex,\allowbreak{}\ time,\allowbreak{}\ fxhash\}} & Java \texttt{Hash\allowbreak{}Map} order, \texttt{String.\allowbreak{}format} rounding, \texttt{java.\allowbreak{}util.\allowbreak{}regex}, \texttt{Local\allowbreak{}Date\allowbreak{}Time} \\
+\end{longtable}
+
+\subsection{API conventions}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Errors:} fallible loaders return \texttt{Result\textless{}\_\allowbreak{},\allowbreak{}\ String\textgreater{}}; where Java returned \texttt{null}, Rust returns \texttt{Option}. \texttt{Validation}, \texttt{Consistency} and \texttt{Ask\allowbreak{}Result} report failures in their fields, as in Java.
+\item
+  \textbf{Builders:} \texttt{Parser} setters take \texttt{\&mut\ self} and return \texttt{\&mut\ Parser}, so configure after \texttt{let\ mut\ parser\ =\ Parser::new(\allowbreak{}grammar)}. \texttt{Simplifier} setters consume and return \texttt{Simplifier}.
+\item
+  \textbf{Sharing:} \texttt{Parser::new} takes \texttt{Rc\textless{}Grammar\textgreater{}}; one grammar serves any number of parsers on one thread. \texttt{Parser} and \texttt{Sigma\allowbreak{}Rs} are neither \texttt{Send} nor \texttt{Sync} (they hold \texttt{Rc} and \texttt{Cell}), so the compiler enforces the confinement section 9.3 asks for in Java. For parallel work, load one grammar per thread. To run prover work on another thread, send a \texttt{Sigma\allowbreak{}Settings} (\texttt{sigma.\allowbreak{}settings(\allowbreak{})}) and call \texttt{settings.\allowbreak{}open(\allowbreak{})} there; chat mode does this for its background contradiction checks.
+\item
+  \textbf{Validators:} \texttt{Simplifier::validator(\allowbreak{}Box\textless{}dyn\ Fn\allowbreak{}Mut(\allowbreak{}\&Parse\allowbreak{}Result)\ -\textgreater{}\ Vec\textless{}String\textgreater{}\textgreater{})}; capture an \texttt{Rc\textless{}Sigma\allowbreak{}Rs\textgreater{}} to validate with sigma-rs.
+\item
+  \textbf{Output order:} maps whose order reaches output use \texttt{jre::jmap::JMap}, which iterates exactly as Java's \texttt{Hash\allowbreak{}Map} or \texttt{Linked\allowbreak{}Hash\allowbreak{}Map}; \texttt{Parse\allowbreak{}Result.\allowbreak{}heads} is an \texttt{Rc\textless{}JMap\textless{}String,\allowbreak{}\ String\textgreater{}\textgreater{}}.
+\item
+  \textbf{Environment:} \texttt{NL2KIF\_\allowbreak{}HOME} replaces \texttt{-Dnl2kif.\allowbreak{}home}; \texttt{ANTHROPIC\_\allowbreak{}BASE\_\allowbreak{}URL} replaces \texttt{-Dnl2kif.\allowbreak{}anthropic.\allowbreak{}url}. HTTPS requests to Anthropic go through the \texttt{curl} program; plain HTTP (Ollama, OpenAI-compatible servers) uses \texttt{std::net}.
+\end{itemize}
+
+\subsection{Embedding example}
+
+\texttt{examples/\allowbreak{}embed.\allowbreak{}rs}, compiled and run against the library:
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\KeywordTok{use} \PreprocessorTok{nl2kif::}\NormalTok{answerer}\OperatorTok{;}
+\KeywordTok{use} \PreprocessorTok{nl2kif::grammar::}\NormalTok{Grammar}\OperatorTok{;}
+\KeywordTok{use} \PreprocessorTok{nl2kif::main\_cmd::}\NormalTok{load\_grammar}\OperatorTok{;}
+\KeywordTok{use} \PreprocessorTok{nl2kif::parser::}\OperatorTok{\{}\NormalTok{Parser}\OperatorTok{,}\NormalTok{ TenseMode}\OperatorTok{\};}
+\KeywordTok{use} \PreprocessorTok{nl2kif::process\_types::}\NormalTok{ProcessTypes}\OperatorTok{;}
+\KeywordTok{use} \PreprocessorTok{nl2kif::questions::}\OperatorTok{\{}\KeywordTok{self}\OperatorTok{,}\NormalTok{ Kind}\OperatorTok{\};}
+\KeywordTok{use} \PreprocessorTok{nl2kif::sigma\_rs::}\NormalTok{SigmaRs}\OperatorTok{;}
+\KeywordTok{use} \PreprocessorTok{nl2kif::vampire\_qa::}\NormalTok{VampireQa}\OperatorTok{;}
+\KeywordTok{use} \PreprocessorTok{std::path::}\DataTypeTok{Path}\OperatorTok{;}
+\KeywordTok{use} \PreprocessorTok{std::rc::}\NormalTok{Rc}\OperatorTok{;}
+
+\KeywordTok{fn}\NormalTok{ main() }\OperatorTok{{-}\textgreater{}} \DataTypeTok{Result}\OperatorTok{\textless{}}\NormalTok{()}\OperatorTok{,} \DataTypeTok{String}\OperatorTok{\textgreater{}} \OperatorTok{\{}
+    \KeywordTok{let}\NormalTok{ args}\OperatorTok{:} \DataTypeTok{Vec}\OperatorTok{\textless{}}\DataTypeTok{String}\OperatorTok{\textgreater{}} \OperatorTok{=} \PreprocessorTok{std::env::}\NormalTok{args()}\OperatorTok{.}\NormalTok{skip(}\DecValTok{1}\NormalTok{)}\OperatorTok{.}\NormalTok{collect()}\OperatorTok{;}
+    \KeywordTok{let}\NormalTok{ grammar\_file }\OperatorTok{=} \DataTypeTok{Path}\PreprocessorTok{::}\NormalTok{new(}\OperatorTok{\&}\NormalTok{args[}\DecValTok{0}\NormalTok{])}\OperatorTok{;}
+    \KeywordTok{let}\NormalTok{ grammar}\OperatorTok{:}\NormalTok{ Rc}\OperatorTok{\textless{}}\NormalTok{Grammar}\OperatorTok{\textgreater{}} \OperatorTok{=} \PreprocessorTok{Rc::}\NormalTok{new(load\_grammar(grammar\_file)}\OperatorTok{?}\NormalTok{)}\OperatorTok{;} \CommentTok{// + data/word{-}preferences.csv}
+    \KeywordTok{let}\NormalTok{ sheet }\OperatorTok{=} \PreprocessorTok{ProcessTypes::}\NormalTok{load(}\DataTypeTok{Path}\PreprocessorTok{::}\NormalTok{new(}\StringTok{"data/ProcessTypes.csv"}\NormalTok{))}\OperatorTok{?;}
+    \KeywordTok{let} \KeywordTok{mut}\NormalTok{ parser }\OperatorTok{=} \PreprocessorTok{Parser::}\NormalTok{new(grammar}\OperatorTok{.}\NormalTok{clone())}\OperatorTok{;}
+\NormalTok{    parser}\OperatorTok{.}\NormalTok{max\_results(}\DecValTok{3}\NormalTok{)}\OperatorTok{.}\NormalTok{tense\_mode(}\PreprocessorTok{TenseMode::}\NormalTok{Ignore)}\OperatorTok{.}\NormalTok{process\_types(}\ConstantTok{Some}\NormalTok{(}\PreprocessorTok{Rc::}\NormalTok{new(sheet)))}\OperatorTok{;}
+
+    \CommentTok{// translation}
+    \KeywordTok{let} \KeywordTok{mut}\NormalTok{ facts}\OperatorTok{:} \DataTypeTok{Vec}\OperatorTok{\textless{}}\NormalTok{(}\DataTypeTok{String}\OperatorTok{,} \DataTypeTok{String}\NormalTok{)}\OperatorTok{\textgreater{}} \OperatorTok{=} \DataTypeTok{Vec}\PreprocessorTok{::}\NormalTok{new()}\OperatorTok{;}
+    \ControlFlowTok{for}\NormalTok{ sentence }\KeywordTok{in}\NormalTok{ [}\StringTok{"John walks to a store."}\OperatorTok{,} \StringTok{"My wheel is a part of my car."}\OperatorTok{,} \StringTok{"The glorp flies."}\NormalTok{] }\OperatorTok{\{}
+        \KeywordTok{let}\NormalTok{ results }\OperatorTok{=}\NormalTok{ parser}\OperatorTok{.}\NormalTok{parse(sentence)}\OperatorTok{;}
+        \ControlFlowTok{match}\NormalTok{ results}\OperatorTok{.}\NormalTok{first() }\OperatorTok{\{}
+            \ConstantTok{None} \OperatorTok{=\textgreater{}} \PreprocessorTok{println!}\NormalTok{(}\StringTok{"\{\} {-}\textgreater{} no reading; unknown words \{:?\}"}\OperatorTok{,}\NormalTok{ sentence}\OperatorTok{,}\NormalTok{ parser}\OperatorTok{.}\NormalTok{unknown\_words())}\OperatorTok{,}
+            \ConstantTok{Some}\NormalTok{(best) }\OperatorTok{=\textgreater{}} \OperatorTok{\{}
+                \PreprocessorTok{println!}\NormalTok{(}\StringTok{"\{\} {-}\textgreater{} \{\}  score \{:.2\} new terms \{:?\}"}\OperatorTok{,}\NormalTok{ sentence}\OperatorTok{,}\NormalTok{ best}\OperatorTok{.}\NormalTok{kif}\OperatorTok{,}\NormalTok{ best}\OperatorTok{.}\NormalTok{score}\OperatorTok{,}\NormalTok{ best}\OperatorTok{.}\NormalTok{unknown\_terms)}\OperatorTok{;}
+\NormalTok{                facts}\OperatorTok{.}\NormalTok{push((sentence}\OperatorTok{.}\NormalTok{to\_string()}\OperatorTok{,}\NormalTok{ best}\OperatorTok{.}\NormalTok{kif}\OperatorTok{.}\NormalTok{clone()))}\OperatorTok{;}
+            \OperatorTok{\}}
+        \OperatorTok{\}}
+    \OperatorTok{\}}
+
+    \CommentTok{// a question, answered by the prover from SUMO and the statements}
+    \ControlFlowTok{if}\NormalTok{ args}\OperatorTok{.}\NormalTok{len() }\OperatorTok{\textless{}} \DecValTok{3} \OperatorTok{\{}
+        \ControlFlowTok{return} \ConstantTok{Ok}\NormalTok{(())}\OperatorTok{;}
+    \OperatorTok{\}}
+    \KeywordTok{let} \KeywordTok{mut}\NormalTok{ global }\OperatorTok{=} \PreprocessorTok{vec!}\NormalTok{[}\StringTok{"{-}{-}db"}\OperatorTok{.}\NormalTok{to\_string()}\OperatorTok{,}\NormalTok{ args[}\DecValTok{2}\NormalTok{]}\OperatorTok{.}\NormalTok{clone()]}\OperatorTok{;}
+\NormalTok{    global}\OperatorTok{.}\NormalTok{extend(}\PreprocessorTok{SigmaRs::}\NormalTok{project\_files(}\OperatorTok{\&}\NormalTok{grammar}\OperatorTok{,}\NormalTok{ grammar\_file))}\OperatorTok{;}
+    \KeywordTok{let} \KeywordTok{mut}\NormalTok{ sigma }\OperatorTok{=} \PreprocessorTok{SigmaRs::}\NormalTok{new(}\OperatorTok{\&}\NormalTok{args[}\DecValTok{1}\NormalTok{]}\OperatorTok{,} \OperatorTok{\&}\NormalTok{global}\OperatorTok{,} \ConstantTok{None}\OperatorTok{,} \DecValTok{30}\NormalTok{)}\OperatorTok{?;}
+    \PreprocessorTok{VampireQa::}\NormalTok{configure(}\OperatorTok{\&}\KeywordTok{mut}\NormalTok{ sigma}\OperatorTok{,} \ConstantTok{None}\OperatorTok{,} \ConstantTok{None}\OperatorTok{,} \ConstantTok{false}\OperatorTok{,} \ConstantTok{None}\OperatorTok{,}\NormalTok{ parser}\OperatorTok{.}\NormalTok{types())}\OperatorTok{;} \CommentTok{// answer literals if Vampire runs}
+    \KeywordTok{let}\NormalTok{ rewrite }\OperatorTok{=} \PreprocessorTok{questions::}\NormalTok{rewrite(}\StringTok{"What is a part of my car?"}\NormalTok{)}\OperatorTok{;}
+    \ControlFlowTok{if} \PreprocessorTok{matches!}\NormalTok{(rewrite}\OperatorTok{.}\NormalTok{kind}\OperatorTok{,} \PreprocessorTok{Kind::}\NormalTok{Unsupported }\OperatorTok{|} \PreprocessorTok{Kind::}\NormalTok{NotAQuestion) }\OperatorTok{\{}
+        \ControlFlowTok{return} \ConstantTok{Err}\NormalTok{(rewrite}\OperatorTok{.}\NormalTok{message}\OperatorTok{.}\NormalTok{unwrap\_or\_default())}\OperatorTok{;}
+    \OperatorTok{\}}
+    \KeywordTok{let}\NormalTok{ readings }\OperatorTok{=} \PreprocessorTok{questions::}\NormalTok{readings(}\OperatorTok{\&}\KeywordTok{mut}\NormalTok{ parser}\OperatorTok{,} \OperatorTok{\&}\NormalTok{rewrite}\OperatorTok{,} \DecValTok{3}\NormalTok{)}\OperatorTok{;}
+    \KeywordTok{let}\NormalTok{ asks }\OperatorTok{=} \PreprocessorTok{answerer::}\NormalTok{asks(}\OperatorTok{\&}\NormalTok{parser}\OperatorTok{,} \OperatorTok{\&}\NormalTok{rewrite}\OperatorTok{,} \OperatorTok{\&}\NormalTok{readings)}\OperatorTok{;}
+    \KeywordTok{let}\NormalTok{ file }\OperatorTok{=} \PreprocessorTok{std::env::}\NormalTok{temp\_dir()}\OperatorTok{.}\NormalTok{join(}\StringTok{"nl2kif{-}facts.kif"}\NormalTok{)}\OperatorTok{;}
+    \PreprocessorTok{answerer::}\NormalTok{write\_facts(}\OperatorTok{\&}\NormalTok{file}\OperatorTok{,} \OperatorTok{\&}\NormalTok{facts)}\OperatorTok{?;}
+    \KeywordTok{let}\NormalTok{ answer }\OperatorTok{=} \PreprocessorTok{answerer::}\NormalTok{answer(}\OperatorTok{\&}\NormalTok{sigma}\OperatorTok{,} \OperatorTok{\&}\NormalTok{rewrite}\OperatorTok{,} \OperatorTok{\&}\NormalTok{asks}\OperatorTok{,} \OperatorTok{\&}\NormalTok{facts}\OperatorTok{,} \ConstantTok{Some}\NormalTok{(}\OperatorTok{\&}\NormalTok{file)}\OperatorTok{,} \DecValTok{30}\OperatorTok{,} \ConstantTok{None}\NormalTok{)}\OperatorTok{;}
+    \PreprocessorTok{println!}\NormalTok{(}\StringTok{"\{:?\}: \{\}"}\OperatorTok{,}\NormalTok{ answer}\OperatorTok{.}\NormalTok{kind}\OperatorTok{,}\NormalTok{ answer}\OperatorTok{.}\NormalTok{text)}\OperatorTok{;}
+    \ConstantTok{Ok}\NormalTok{(())}
+\OperatorTok{\}}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+$ ./target/release/examples/embed sumo.grammar tools/mock_sigma.py /tmp/db
+John walks to a store. -> (exists (?JOHN ?S ?W) (and (instance ?JOHN Human) (instance ?S Store) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (destination ?W ?S)))  score 9.35 new terms []
+My wheel is a part of my car. -> (part MyWheel MyCar)  score 11.25 new terms []
+The glorp flies. -> no reading; unknown words ["glorp"]
+Value: MyWheel
+\end{verbatim}
+
+\subsection{Performance}
+
+Medians on 2 vCPUs, Java 21 with default JVM settings; details in the project's \texttt{PERFORMANCE.\allowbreak{}md}.
+
+\begin{longtable}[]{@{}lll@{}}
+\toprule\noalign{}
+Workload & Java & Rust \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Start up & 60 ms & 2 ms \\
+Load the grammar & 1.10 s & 0.50 s \\
+Translate 232 test sentences & 3.87 s & 1.09 s \\
+Template round trips (2,340) & 10.6 s & 6.1 s \\
+Parser batch (5,864 parses) & 28.4 s & 21.4 s \\
+Peak memory, translating & \textasciitilde750 MB & 141 MB \\
+\end{longtable}
+
+The Rust parser costs 2.4--3.7 ms per sentence from the first sentence; the JVM's cost falls from \textasciitilde11 ms to \textasciitilde4.5 ms as its JIT compiler warms up, so the gap is widest for short sessions.

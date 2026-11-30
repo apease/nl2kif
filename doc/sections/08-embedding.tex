@@ -1,0 +1,165 @@
+% Embedding recipes
+% Generated from the NL2KIF Developer's Manual.
+
+\section{Embedding recipes}
+
+Both programs below were compiled against \texttt{build/\allowbreak{}} and run on the SUMO grammar; the outputs shown are theirs.
+
+\subsection{Translation only (public API, any package)}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\KeywordTok{package}\ImportTok{ com}\OperatorTok{.}\ImportTok{example}\OperatorTok{;}
+
+\KeywordTok{import} \ImportTok{englishtokif}\OperatorTok{.}\ImportTok{Grammar}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{englishtokif}\OperatorTok{.}\ImportTok{Parser}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{englishtokif}\OperatorTok{.}\ImportTok{ProcessTypes}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{java}\OperatorTok{.}\ImportTok{nio}\OperatorTok{.}\ImportTok{file}\OperatorTok{.}\ImportTok{Path}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{java}\OperatorTok{.}\ImportTok{util}\OperatorTok{.}\ImportTok{List}\OperatorTok{;}
+
+\KeywordTok{public} \KeywordTok{class}\NormalTok{ Translate }\OperatorTok{\{}
+    \KeywordTok{public} \DataTypeTok{static} \DataTypeTok{void} \FunctionTok{main}\OperatorTok{(}\BuiltInTok{String}\OperatorTok{[]}\NormalTok{ args}\OperatorTok{)} \KeywordTok{throws} \BuiltInTok{Exception} \OperatorTok{\{}
+\NormalTok{        Grammar grammar }\OperatorTok{=}\NormalTok{ Grammar}\OperatorTok{.}\FunctionTok{load}\OperatorTok{(}\NormalTok{Path}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\StringTok{"sumo.grammar"}\OperatorTok{));}            \CommentTok{// \textasciitilde{}1 s, \textasciitilde{}150 MB live heap}
+\NormalTok{        ProcessTypes sheet }\OperatorTok{=}\NormalTok{ ProcessTypes}\OperatorTok{.}\FunctionTok{load}\OperatorTok{(}\NormalTok{Path}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\StringTok{"data/ProcessTypes.csv"}\OperatorTok{));}
+        \BuiltInTok{Parser}\NormalTok{ parser }\OperatorTok{=} \KeywordTok{new} \BuiltInTok{Parser}\OperatorTok{(}\NormalTok{grammar}\OperatorTok{)}
+            \OperatorTok{.}\FunctionTok{allowUnknownTerms}\OperatorTok{(}\KeywordTok{true}\OperatorTok{)}
+            \OperatorTok{.}\FunctionTok{maxResults}\OperatorTok{(}\DecValTok{3}\OperatorTok{)}
+            \OperatorTok{.}\FunctionTok{tenseMode}\OperatorTok{(}\BuiltInTok{Parser}\OperatorTok{.}\FunctionTok{TenseMode}\OperatorTok{.}\FunctionTok{NOW}\OperatorTok{)}
+            \OperatorTok{.}\FunctionTok{processTypes}\OperatorTok{(}\NormalTok{sheet}\OperatorTok{);}
+        \ControlFlowTok{for} \OperatorTok{(}\BuiltInTok{String}\NormalTok{ sentence }\OperatorTok{:} \BuiltInTok{List}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\StringTok{"John walks to a store."}\OperatorTok{,} \StringTok{"My wheel is a part of my car."}\OperatorTok{,} \StringTok{"The glorp flies."}\OperatorTok{))} \OperatorTok{\{}
+            \BuiltInTok{List}\OperatorTok{\textless{}}\BuiltInTok{Parser}\OperatorTok{.}\FunctionTok{Result}\OperatorTok{\textgreater{}}\NormalTok{ results }\OperatorTok{=}\NormalTok{ parser}\OperatorTok{.}\FunctionTok{parse}\OperatorTok{(}\NormalTok{sentence}\OperatorTok{);}
+            \ControlFlowTok{if} \OperatorTok{(}\NormalTok{results}\OperatorTok{.}\FunctionTok{isEmpty}\OperatorTok{())} \OperatorTok{\{}
+                \BuiltInTok{System}\OperatorTok{.}\FunctionTok{out}\OperatorTok{.}\FunctionTok{println}\OperatorTok{(}\NormalTok{sentence }\OperatorTok{+} \StringTok{" {-}\textgreater{} no reading; unknown words "} \OperatorTok{+}\NormalTok{ parser}\OperatorTok{.}\FunctionTok{unknownWords}\OperatorTok{());}
+                \ControlFlowTok{continue}\OperatorTok{;}
+            \OperatorTok{\}}
+            \BuiltInTok{Parser}\OperatorTok{.}\FunctionTok{Result}\NormalTok{ best }\OperatorTok{=}\NormalTok{ results}\OperatorTok{.}\FunctionTok{get}\OperatorTok{(}\DecValTok{0}\OperatorTok{);}
+            \BuiltInTok{System}\OperatorTok{.}\FunctionTok{out}\OperatorTok{.}\FunctionTok{println}\OperatorTok{(}\NormalTok{sentence }\OperatorTok{+} \StringTok{" {-}\textgreater{} "} \OperatorTok{+}\NormalTok{ best}\OperatorTok{.}\FunctionTok{kif} \OperatorTok{+} \StringTok{"  score "} \OperatorTok{+}\NormalTok{ best}\OperatorTok{.}\FunctionTok{score} \OperatorTok{+} \StringTok{" new terms "} \OperatorTok{+}\NormalTok{ best}\OperatorTok{.}\FunctionTok{unknownTerms}
+                               \OperatorTok{+} \StringTok{" heads "} \OperatorTok{+}\NormalTok{ best}\OperatorTok{.}\FunctionTok{heads}\OperatorTok{);}
+            \ControlFlowTok{for} \OperatorTok{(}\BuiltInTok{String}\NormalTok{ rejection }\OperatorTok{:}\NormalTok{ parser}\OperatorTok{.}\FunctionTok{rejections}\OperatorTok{())} \BuiltInTok{System}\OperatorTok{.}\FunctionTok{out}\OperatorTok{.}\FunctionTok{println}\OperatorTok{(}\StringTok{"  rejected: "} \OperatorTok{+}\NormalTok{ rejection}\OperatorTok{);}
+        \OperatorTok{\}}
+    \OperatorTok{\}}
+\OperatorTok{\}}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+$ javac -cp nl2kif/build -d out Translate.java
+$ java -Xmx1g -cp nl2kif/build:out com.example.Translate
+John walks to a store. -> (exists (?JOHN ?S ?W) (and (instance ?JOHN Human) (instance ?S Store) (instance ?W Walking) (names "John" ?JOHN) (agent ?W ?JOHN) (destination ?W ?S) (during Now (WhenFn ?W))))  score 9.3461875 new terms [] heads {?S=store, ?W=walks}
+  rejected: "John walks to a store": rejected IntentionalProcess for "walks" (WordNet sense of "walk") -- the only row does not fit: line 1193 (subject CognitiveAgent agent, object Object patient): the row has no "to" phrase, and no general preposition rule places "to a store" in IntentionalProcess
+  rejected: "John walks to a store": rejected BaseballWalk for "walks" ...
+My wheel is a part of my car. -> (holdsDuring Now (part MyWheel MyCar))  score 11.25 new terms [] heads {}
+The glorp flies. -> no reading; unknown words [glorp]
+\end{verbatim}
+
+Notes: run from the directory holding \texttt{sumo.\allowbreak{}grammar} and \texttt{data/\allowbreak{}}, or pass absolute paths. Give the JVM at least 200 MB of heap: the loaded grammar is \textasciitilde150 MB live, and at \texttt{-Xmx160m} parsing slows threefold in garbage collection. With default settings the JVM grows to \textasciitilde750 MB RSS.
+
+\subsection{\texorpdfstring{A facade for statements and questions (package \texttt{englishtokif})}{A facade for statements and questions (package englishtokif)}}
+
+Question answering, \texttt{Main.\allowbreak{}load\allowbreak{}Grammar} and sigma-rs validation of rewrites are package-private. Put a facade class in package \texttt{englishtokif} in your own source tree; it compiles against \texttt{build/\allowbreak{}} or the jar (the package is not sealed):
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\KeywordTok{package}\ImportTok{ englishtokif}\OperatorTok{;}
+
+\KeywordTok{import} \ImportTok{java}\OperatorTok{.}\ImportTok{io}\OperatorTok{.}\ImportTok{IOException}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{java}\OperatorTok{.}\ImportTok{nio}\OperatorTok{.}\ImportTok{file}\OperatorTok{.}\ImportTok{Path}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{java}\OperatorTok{.}\ImportTok{time}\OperatorTok{.}\ImportTok{Duration}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{java}\OperatorTok{.}\ImportTok{util}\OperatorTok{.}\ImportTok{ArrayList}\OperatorTok{;}
+\KeywordTok{import} \ImportTok{java}\OperatorTok{.}\ImportTok{util}\OperatorTok{.}\ImportTok{List}\OperatorTok{;}
+
+\CommentTok{/**}\NormalTok{ A facade for host applications}\CommentTok{:}\NormalTok{ translation}\CommentTok{,}\NormalTok{ simplification}\CommentTok{,}\NormalTok{ validation and questions}\CommentTok{. */}
+\KeywordTok{public} \DataTypeTok{final} \KeywordTok{class}\NormalTok{ Nl2Kif }\OperatorTok{\{}
+    \KeywordTok{private} \DataTypeTok{final} \BuiltInTok{Parser}\NormalTok{ parser}\OperatorTok{;}
+    \KeywordTok{private} \DataTypeTok{final}\NormalTok{ Simplifier simplifier}\OperatorTok{;}        \CommentTok{// null: no language model}
+    \KeywordTok{private} \DataTypeTok{final}\NormalTok{ SigmaRs sigma}\OperatorTok{;}                \CommentTok{// null: no prover}
+    \KeywordTok{private} \DataTypeTok{final} \BuiltInTok{List}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{[]\textgreater{}}\NormalTok{ facts }\OperatorTok{=} \KeywordTok{new} \BuiltInTok{ArrayList}\OperatorTok{\textless{}\textgreater{}();}   \CommentTok{// \{english, kif\} said so far}
+
+    \KeywordTok{public} \FunctionTok{Nl2Kif}\OperatorTok{(}\NormalTok{Path grammarFile}\OperatorTok{,} \BuiltInTok{String}\NormalTok{ llmSpec}\OperatorTok{,} \BuiltInTok{String}\NormalTok{ sigmaExe}\OperatorTok{,} \BuiltInTok{List}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{\textgreater{}}\NormalTok{ sigmaArgs}\OperatorTok{)} \KeywordTok{throws} \BuiltInTok{IOException} \OperatorTok{\{}
+\NormalTok{        Grammar grammar }\OperatorTok{=}\NormalTok{ Main}\OperatorTok{.}\FunctionTok{loadGrammar}\OperatorTok{(}\NormalTok{grammarFile}\OperatorTok{);}                     \CommentTok{// also applies data/word{-}preferences.csv}
+\NormalTok{        parser }\OperatorTok{=} \KeywordTok{new} \BuiltInTok{Parser}\OperatorTok{(}\NormalTok{grammar}\OperatorTok{).}\FunctionTok{maxResults}\OperatorTok{(}\DecValTok{5}\OperatorTok{).}\FunctionTok{processTypes}\OperatorTok{(}\NormalTok{Main}\OperatorTok{.}\FunctionTok{loadProcessTypes}\OperatorTok{(}\KeywordTok{null}\OperatorTok{,}\NormalTok{ grammarFile}\OperatorTok{));}
+\NormalTok{        simplifier }\OperatorTok{=}\NormalTok{ llmSpec }\OperatorTok{==} \KeywordTok{null} \OperatorTok{?} \KeywordTok{null}
+            \OperatorTok{:} \KeywordTok{new} \FunctionTok{Simplifier}\OperatorTok{(}\NormalTok{LlmClient}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\NormalTok{llmSpec}\OperatorTok{,} \KeywordTok{null}\OperatorTok{,} \BuiltInTok{Duration}\OperatorTok{.}\FunctionTok{ofSeconds}\OperatorTok{(}\DecValTok{120}\OperatorTok{)),}\NormalTok{ parser}\OperatorTok{,}\NormalTok{ Simplifier}\OperatorTok{.}\FunctionTok{loadPrompt}\OperatorTok{(}\KeywordTok{null}\OperatorTok{,}\NormalTok{ grammarFile}\OperatorTok{));}
+        \ControlFlowTok{if} \OperatorTok{(}\NormalTok{sigmaExe }\OperatorTok{==} \KeywordTok{null}\OperatorTok{)} \OperatorTok{\{}\NormalTok{ sigma }\OperatorTok{=} \KeywordTok{null}\OperatorTok{;} \ControlFlowTok{return}\OperatorTok{;} \OperatorTok{\}}
+        \BuiltInTok{List}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{\textgreater{}}\NormalTok{ globalArgs }\OperatorTok{=} \KeywordTok{new} \BuiltInTok{ArrayList}\OperatorTok{\textless{}\textgreater{}(}\NormalTok{sigmaArgs}\OperatorTok{);}
+\NormalTok{        globalArgs}\OperatorTok{.}\FunctionTok{addAll}\OperatorTok{(}\NormalTok{SigmaRs}\OperatorTok{.}\FunctionTok{projectFiles}\OperatorTok{(}\NormalTok{grammar}\OperatorTok{,}\NormalTok{ grammarFile}\OperatorTok{));}
+\NormalTok{        sigma }\OperatorTok{=} \KeywordTok{new} \FunctionTok{SigmaRs}\OperatorTok{(}\NormalTok{sigmaExe}\OperatorTok{,}\NormalTok{ globalArgs}\OperatorTok{,} \KeywordTok{null}\OperatorTok{,} \DecValTok{30}\OperatorTok{);}
+\NormalTok{        VampireQa}\OperatorTok{.}\FunctionTok{configure}\OperatorTok{(}\NormalTok{sigma}\OperatorTok{,} \KeywordTok{null}\OperatorTok{,} \KeywordTok{null}\OperatorTok{,} \KeywordTok{false}\OperatorTok{,} \KeywordTok{null}\OperatorTok{,}\NormalTok{ parser}\OperatorTok{);}        \CommentTok{// answer literals when Vampire runs}
+        \ControlFlowTok{if} \OperatorTok{(}\NormalTok{simplifier }\OperatorTok{!=} \KeywordTok{null}\OperatorTok{)}
+\NormalTok{            simplifier}\OperatorTok{.}\FunctionTok{validator}\OperatorTok{(}\NormalTok{result }\OperatorTok{{-}\textgreater{}}\NormalTok{ Main}\OperatorTok{.}\FunctionTok{sigmaProblems}\OperatorTok{(}\NormalTok{parser}\OperatorTok{,}\NormalTok{ sigma}\OperatorTok{.}\FunctionTok{validate}\OperatorTok{(}\NormalTok{result}\OperatorTok{.}\FunctionTok{kif}\OperatorTok{),}\NormalTok{ result}\OperatorTok{.}\FunctionTok{kif}\OperatorTok{));}
+    \OperatorTok{\}}
+
+    \CommentTok{/**}\NormalTok{ The best reading of a statement }\CommentTok{(}\NormalTok{simplified by the model if needed}\CommentTok{),}\NormalTok{ remembered for questions}\CommentTok{;}\NormalTok{ null if none}\CommentTok{. */}
+    \KeywordTok{public} \BuiltInTok{String} \FunctionTok{tell}\OperatorTok{(}\BuiltInTok{String}\NormalTok{ english}\OperatorTok{)} \OperatorTok{\{}
+        \BuiltInTok{List}\OperatorTok{\textless{}}\BuiltInTok{Parser}\OperatorTok{.}\FunctionTok{Result}\OperatorTok{\textgreater{}}\NormalTok{ results}\OperatorTok{;}
+        \ControlFlowTok{if} \OperatorTok{(}\NormalTok{simplifier }\OperatorTok{!=} \KeywordTok{null}\OperatorTok{)} \OperatorTok{\{}
+\NormalTok{            Simplifier}\OperatorTok{.}\FunctionTok{Outcome}\NormalTok{ outcome }\OperatorTok{=}\NormalTok{ simplifier}\OperatorTok{.}\FunctionTok{process}\OperatorTok{(}\NormalTok{english}\OperatorTok{);}
+\NormalTok{            results }\OperatorTok{=}\NormalTok{ outcome}\OperatorTok{.}\FunctionTok{chosen}\OperatorTok{().}\FunctionTok{sentences}\OperatorTok{().}\FunctionTok{isEmpty}\OperatorTok{()} \OperatorTok{?} \BuiltInTok{List}\OperatorTok{.}\FunctionTok{of}\OperatorTok{()} \OperatorTok{:}\NormalTok{ outcome}\OperatorTok{.}\FunctionTok{chosen}\OperatorTok{().}\FunctionTok{sentences}\OperatorTok{().}\FunctionTok{get}\OperatorTok{(}\DecValTok{0}\OperatorTok{).}\FunctionTok{results}\OperatorTok{();}
+        \OperatorTok{\}} \ControlFlowTok{else}\NormalTok{ results }\OperatorTok{=}\NormalTok{ parser}\OperatorTok{.}\FunctionTok{parse}\OperatorTok{(}\NormalTok{english}\OperatorTok{);}
+        \ControlFlowTok{if} \OperatorTok{(}\NormalTok{results}\OperatorTok{.}\FunctionTok{isEmpty}\OperatorTok{())} \ControlFlowTok{return} \KeywordTok{null}\OperatorTok{;}
+        \BuiltInTok{String}\NormalTok{ kif }\OperatorTok{=}\NormalTok{ results}\OperatorTok{.}\FunctionTok{get}\OperatorTok{(}\DecValTok{0}\OperatorTok{).}\FunctionTok{kif}\OperatorTok{;}
+\NormalTok{        facts}\OperatorTok{.}\FunctionTok{add}\OperatorTok{(}\KeywordTok{new} \BuiltInTok{String}\OperatorTok{[]\{}\NormalTok{english}\OperatorTok{,}\NormalTok{ kif}\OperatorTok{\});}
+        \ControlFlowTok{return}\NormalTok{ kif}\OperatorTok{;}
+    \OperatorTok{\}}
+
+    \CommentTok{/**}\NormalTok{ The answer to a question from SUMO and what was told}\CommentTok{:} \CommentTok{"}\NormalTok{yes}\CommentTok{",} \CommentTok{"}\NormalTok{no}\CommentTok{",}\NormalTok{ a value}\CommentTok{,}\NormalTok{ or }\CommentTok{"}\NormalTok{unknown}\CommentTok{". */}
+    \KeywordTok{public}\NormalTok{ Answerer}\OperatorTok{.}\FunctionTok{Answer} \FunctionTok{ask}\OperatorTok{(}\BuiltInTok{String}\NormalTok{ question}\OperatorTok{,}\NormalTok{ Path factsFile}\OperatorTok{)} \KeywordTok{throws} \BuiltInTok{IOException} \OperatorTok{\{}
+\NormalTok{        Questions}\OperatorTok{.}\FunctionTok{Rewrite}\NormalTok{ rewrite }\OperatorTok{=}\NormalTok{ Questions}\OperatorTok{.}\FunctionTok{rewrite}\OperatorTok{(}\NormalTok{question}\OperatorTok{);}
+        \ControlFlowTok{if} \OperatorTok{(}\NormalTok{rewrite}\OperatorTok{.}\FunctionTok{kind}\OperatorTok{()} \OperatorTok{==}\NormalTok{ Questions}\OperatorTok{.}\FunctionTok{Kind}\OperatorTok{.}\FunctionTok{UNSUPPORTED} \OperatorTok{||}\NormalTok{ rewrite}\OperatorTok{.}\FunctionTok{kind}\OperatorTok{()} \OperatorTok{==}\NormalTok{ Questions}\OperatorTok{.}\FunctionTok{Kind}\OperatorTok{.}\FunctionTok{NOT\_A\_QUESTION}\OperatorTok{)}
+            \ControlFlowTok{return} \KeywordTok{new}\NormalTok{ Answerer}\OperatorTok{.}\FunctionTok{Answer}\OperatorTok{(}\NormalTok{Answerer}\OperatorTok{.}\FunctionTok{Kind}\OperatorTok{.}\FunctionTok{ERROR}\OperatorTok{,} \StringTok{"unknown"}\OperatorTok{,}\NormalTok{ rewrite}\OperatorTok{.}\FunctionTok{message}\OperatorTok{(),} \KeywordTok{null}\OperatorTok{,} \KeywordTok{null}\OperatorTok{);}
+        \BuiltInTok{List}\OperatorTok{\textless{}}\NormalTok{Questions}\OperatorTok{.}\FunctionTok{Reading}\OperatorTok{\textgreater{}}\NormalTok{ readings }\OperatorTok{=}\NormalTok{ Questions}\OperatorTok{.}\FunctionTok{readings}\OperatorTok{(}\NormalTok{parser}\OperatorTok{,}\NormalTok{ rewrite}\OperatorTok{,} \DecValTok{3}\OperatorTok{);}
+\NormalTok{        Answerer}\OperatorTok{.}\FunctionTok{writeFacts}\OperatorTok{(}\NormalTok{factsFile}\OperatorTok{,}\NormalTok{ facts}\OperatorTok{);}
+        \ControlFlowTok{return}\NormalTok{ Answerer}\OperatorTok{.}\FunctionTok{answer}\OperatorTok{(}\NormalTok{sigma}\OperatorTok{,}\NormalTok{ rewrite}\OperatorTok{,}\NormalTok{ Answerer}\OperatorTok{.}\FunctionTok{asks}\OperatorTok{(}\NormalTok{parser}\OperatorTok{,}\NormalTok{ rewrite}\OperatorTok{,}\NormalTok{ readings}\OperatorTok{),}\NormalTok{ facts}\OperatorTok{,}\NormalTok{ factsFile}\OperatorTok{,} \DecValTok{30}\OperatorTok{,} \KeywordTok{null}\OperatorTok{);}
+    \OperatorTok{\}}
+
+    \KeywordTok{public} \DataTypeTok{static} \DataTypeTok{void} \FunctionTok{main}\OperatorTok{(}\BuiltInTok{String}\OperatorTok{[]}\NormalTok{ args}\OperatorTok{)} \KeywordTok{throws} \BuiltInTok{IOException} \OperatorTok{\{}
+\NormalTok{        Nl2Kif nl }\OperatorTok{=} \KeywordTok{new} \FunctionTok{Nl2Kif}\OperatorTok{(}\NormalTok{Path}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\NormalTok{args}\OperatorTok{[}\DecValTok{0}\OperatorTok{]),} \KeywordTok{null}\OperatorTok{,}\NormalTok{ args}\OperatorTok{.}\FunctionTok{length} \OperatorTok{\textgreater{}} \DecValTok{1} \OperatorTok{?}\NormalTok{ args}\OperatorTok{[}\DecValTok{1}\OperatorTok{]} \OperatorTok{:} \KeywordTok{null}\OperatorTok{,}
+\NormalTok{                               args}\OperatorTok{.}\FunctionTok{length} \OperatorTok{\textgreater{}} \DecValTok{2} \OperatorTok{?} \BuiltInTok{List}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\StringTok{"{-}{-}db"}\OperatorTok{,}\NormalTok{ args}\OperatorTok{[}\DecValTok{2}\OperatorTok{])} \OperatorTok{:} \BuiltInTok{List}\OperatorTok{.}\FunctionTok{of}\OperatorTok{());}
+        \BuiltInTok{System}\OperatorTok{.}\FunctionTok{out}\OperatorTok{.}\FunctionTok{println}\OperatorTok{(}\NormalTok{nl}\OperatorTok{.}\FunctionTok{tell}\OperatorTok{(}\StringTok{"My wheel is a part of my car."}\OperatorTok{));}
+\NormalTok{        Answerer}\OperatorTok{.}\FunctionTok{Answer}\NormalTok{ answer }\OperatorTok{=}\NormalTok{ nl}\OperatorTok{.}\FunctionTok{ask}\OperatorTok{(}\StringTok{"What is a part of my car?"}\OperatorTok{,}\NormalTok{ Path}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\BuiltInTok{System}\OperatorTok{.}\FunctionTok{getProperty}\OperatorTok{(}\StringTok{"java.io.tmpdir"}\OperatorTok{),} \StringTok{"facts.kif"}\OperatorTok{));}
+        \BuiltInTok{System}\OperatorTok{.}\FunctionTok{out}\OperatorTok{.}\FunctionTok{println}\OperatorTok{(}\NormalTok{answer}\OperatorTok{.}\FunctionTok{kind}\OperatorTok{()} \OperatorTok{+} \StringTok{" "} \OperatorTok{+}\NormalTok{ answer}\OperatorTok{.}\FunctionTok{text}\OperatorTok{());}
+    \OperatorTok{\}}
+\OperatorTok{\}}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+$ java -cp nl2kif/build:out englishtokif.Nl2Kif sumo.grammar tools/mock_sigma.py /tmp/db
+(part MyWheel MyCar)
+VALUE MyWheel
+\end{verbatim}
+
+(Run here with the mock sigma-rs of \texttt{tools/\allowbreak{}}; use the real \texttt{sumo} binary and its \texttt{-\/-db} in production, after \texttt{nl2kif\ sync-sigma} has loaded the grammar's SUMO files into that database.)
+
+Notes on the facade:
+
+\begin{itemize}
+\tightlist
+\item
+  \texttt{llm\allowbreak{}Spec} takes any \texttt{Llm\allowbreak{}Client.\allowbreak{}of} spec, e.g.~\texttt{"ollama:llama3.\allowbreak{}1:8b"}. For Claude with the budget policy, build the client with \texttt{Frontier.\allowbreak{}client(\allowbreak{}settings,\allowbreak{}\ local,\allowbreak{}\ System.\allowbreak{}err)} instead.
+\item
+  \texttt{Main.\allowbreak{}load\allowbreak{}Process\allowbreak{}Types(\allowbreak{}null,\allowbreak{}\ grammar\allowbreak{}File)} finds \texttt{data/\allowbreak{}Process\allowbreak{}Types.\allowbreak{}csv} in the working directory or beside the grammar; it exits the JVM if an explicitly named file is missing, so pass \texttt{null} or use \texttt{Process\allowbreak{}Types.\allowbreak{}load}.
+\item
+  \texttt{tell} takes the first sentence of a multi-sentence rewrite only; iterate \texttt{outcome.\allowbreak{}chosen(\allowbreak{}).\allowbreak{}sentences(\allowbreak{})} to keep all.
+\item
+  To check a statement against SUMO before keeping it, call \texttt{sigma.\allowbreak{}check\allowbreak{}Consistency(\allowbreak{}kif,\allowbreak{}\ english)}; to make statements persistent, write them to a \texttt{.\allowbreak{}kif} file and \texttt{sigma.\allowbreak{}load(\allowbreak{}file)} (this is what chat mode does).
+\end{itemize}
+
+\subsection{Concurrency}
+
+One \texttt{Parser} per thread, and one \texttt{Grammar} per thread or a lock around parsing (section 9.3). The simplest safe server shape is a single worker owning the grammar:
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\NormalTok{Grammar grammar }\OperatorTok{=}\NormalTok{ Grammar}\OperatorTok{.}\FunctionTok{load}\OperatorTok{(}\NormalTok{Path}\OperatorTok{.}\FunctionTok{of}\OperatorTok{(}\StringTok{"sumo.grammar"}\OperatorTok{));}
+\BuiltInTok{Parser}\NormalTok{ parser }\OperatorTok{=} \KeywordTok{new} \BuiltInTok{Parser}\OperatorTok{(}\NormalTok{grammar}\OperatorTok{).}\FunctionTok{maxResults}\OperatorTok{(}\DecValTok{1}\OperatorTok{);}
+\BuiltInTok{ExecutorService}\NormalTok{ worker }\OperatorTok{=} \BuiltInTok{Executors}\OperatorTok{.}\FunctionTok{newSingleThreadExecutor}\OperatorTok{();}     \CommentTok{// owns grammar and parser}
+\BuiltInTok{Future}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{\textgreater{}}\NormalTok{ kif }\OperatorTok{=}\NormalTok{ worker}\OperatorTok{.}\FunctionTok{submit}\OperatorTok{(()} \OperatorTok{{-}\textgreater{}}\NormalTok{ parser}\OperatorTok{.}\FunctionTok{translate}\OperatorTok{(}\StringTok{"John walks to a store."}\OperatorTok{));}
+\end{Highlighting}
+\end{Shaded}
+
+At 4--12 ms per sentence, one worker serves roughly 100--250 sentences per second; run more workers, each with its own \texttt{Grammar} (\textasciitilde150 MB of heap each), for more.
+
+\subsection{Command-line integration}
+
+When embedding in a non-JVM host, run the CLI as a subprocess. \texttt{java\ -cp\ build\ englishtokif.\allowbreak{}Main\ translate\ sumo.\allowbreak{}grammar\ -\/-no-transcript\ -\/-no-frontier\ -\/-log\ /\allowbreak{}dev/\allowbreak{}null} reads one sentence per line on stdin and prints \texttt{SENTENCE} then \texttt{=\textgreater{}\ KIF\ \ \ {[}\allowbreak{}score\ S{]}} per reading; \texttt{-\/-kif-out\ FILE} writes a machine-friendly \texttt{.\allowbreak{}kif} with each sentence as a comment. Each class also has its own CLI (\texttt{java\ -cp\ build\ englishtokif.\allowbreak{}Parser\ -p\ sumo.\allowbreak{}grammar\ ".\allowbreak{}.\allowbreak{}.\allowbreak{}"}).

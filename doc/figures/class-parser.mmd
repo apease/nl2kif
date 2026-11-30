@@ -1,0 +1,86 @@
+classDiagram
+  direction LR
+  class Parser {
+    +Parser(Grammar)
+    +allowUnknownTerms(boolean) Parser
+    +maxResults(int) Parser
+    +maxFunctionDepth(int) Parser
+    +tenseMode(TenseMode) Parser
+    +clock(LocalDateTime) Parser
+    +processTypes(ProcessTypes) Parser
+    +namedIndividuals(boolean) Parser
+    +parse(String) List~Result~
+    +rejections() List~String~
+    +unknownWords() List~String~
+    +droppedTerms() List~String~
+    +grammar() Grammar
+    +types() VampireQa.Types
+    -memo Map~String,Object~
+    -toks String[]
+    -low String[]
+  }
+  class Result {
+    +String kif
+    +double score
+    +List~String~ unknownTerms
+    +Map~String,String~ heads
+  }
+  class TenseMode {
+    <<enumeration>>
+    IGNORE
+    NOW
+    CLOCK
+  }
+  class ProcessTypes {
+    +load(Path)$ ProcessTypes
+    +rowsOf(String process) List~Row~
+    +governing(String proc, Taxonomy) String
+  }
+  class Tokenizer {
+    <<utility>>
+    +tokenize(String)$ List~String~
+    +tokenizeLower(String)$ List~String~
+    +normalize(List~String~)$ List~String[]~
+    +key(List~String~)$ String
+  }
+  class NamedEntities {
+    <<utility>>
+  }
+  class Box {
+    <<record, package>>
+    List~Ref~ refs
+    List~Cond~ conds
+  }
+  class Ref {
+    <<record, package>>
+    String var
+    String cls
+    Quant quant
+    boolean definite
+  }
+  class Cond {
+    <<interface, package>>
+  }
+  class Atom
+  class Not
+  class Imp
+  class Or
+  class Few
+  class HoldsDuring
+  Parser --> Grammar
+  Parser --> ProcessTypes : optional
+  Parser ..> Tokenizer
+  Parser ..> NamedEntities
+  Parser ..> Result : returns
+  Parser ..> Box : builds DRS
+  Box *-- Ref
+  Box *-- Cond
+  Cond <|.. Atom
+  Cond <|.. Not
+  Cond <|.. Imp
+  Cond <|.. Or
+  Cond <|.. Few
+  Cond <|.. HoldsDuring
+  Not --> Box
+  Imp --> "2" Box
+  Or --> "2" Box

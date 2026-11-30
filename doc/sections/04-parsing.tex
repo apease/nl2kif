@@ -1,0 +1,108 @@
+% The parsing algorithm
+% Generated from the NL2KIF Developer's Manual.
+
+\section{The parsing algorithm}
+
+\texttt{Parser.\allowbreak{}parse(\allowbreak{}sentence)} is a memoized, beam-pruned recursive descent over token spans \texttt{{[}\allowbreak{}i,\allowbreak{}\ j)}. Each nonterminal returns a list of scored semantic readings for its span; results are cached per span in \texttt{memo} for the duration of one call. Readings are discourse representation structures (\texttt{Box}) until the last step, which renders them to SUO-KIF.
+
+\subsection{Call structure}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.0952}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1111}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.7937}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Step
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What it does
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & \texttt{parse} & Appositions (``John, a carpenter, \ldots{}'') and kinship rewrites (``John's mother is Mary'' → ``Mary is the mother of John'') are tried first, each re-entering \texttt{parse}. \\
+2 & \texttt{parse0} & Frequency adverbs (``usually'' → \texttt{modal\allowbreak{}Attribute\ Likely}) short-circuit. Modal readings (can, must, should, wants to, causes, prevents \ldots) and plain readings are merged, best score per formula. \\
+3 & \texttt{parse\allowbreak{}Plain} & Tokenize and normalize (\texttt{Tokenizer.\allowbreak{}normalize}: ``don't'' → ``doesn't'', ``won't'' → ``will not''), reset per-call state, run \texttt{sentence(\allowbreak{}0,\allowbreak{}\ n)}, render each reading, dedupe by formula, sort by score then formula, cut to \texttt{max\allowbreak{}Results}. \\
+4 & \texttt{parse} (back) & Retry with a pre-verbal adverb moved after the clause (``John quickly throws'' → ``\ldots{} throws the ball quickly''). \\
+5 & \texttt{parse} (back) & Drop readings with symbols that are neither SUMO's, the lexicon's, nor explained names (\texttt{unknown\allowbreak{}Symbols}; recorded in \texttt{dropped\allowbreak{}Terms(\allowbreak{})}), and narrow \texttt{attribute} to its most specific subrelation (\texttt{color}, \texttt{device\allowbreak{}State}). \\
+\end{longtable}
+
+\subsection{Span nonterminals}
+
+Each row consumes the span \texttt{{[}\allowbreak{}i,\allowbreak{}\ j)}; \texttt{+} marks the score added by the construction. Every list is cut to \texttt{BEAM\ =\ 8} readings, highest score first.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1167}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.7500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Memo key
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Readings of \texttt{{[}\allowbreak{}i,\allowbreak{}\ j)}
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{S\ i:j} & \texttt{sentence} & \texttt{disjunction(\allowbreak{}i,\allowbreak{}\ j)}; ``if A then B'' → \texttt{Imp(\allowbreak{}A,\allowbreak{}\ B)} \texttt{+2} \\
+\texttt{D\ i:j} & \texttt{disjunction} & \texttt{conjunction(\allowbreak{}i,\allowbreak{}\ j)}; ``A or B'' → \texttt{Or(\allowbreak{}A,\allowbreak{}\ B)} \texttt{+1} \\
+\texttt{C\ i:j} & \texttt{conjunction} & \texttt{timed\allowbreak{}Clause(\allowbreak{}i,\allowbreak{}\ j)}; ``A and B'' → merged \texttt{Box} \texttt{+1} \\
+\texttt{TC\ i:j} & \texttt{timed\allowbreak{}Clause} & \texttt{clause(\allowbreak{}i,\allowbreak{}\ j)}; a clause with a time phrase before or after it (``in 2024'', ``last June'', ``on Monday'', ``yesterday'') \\
+\texttt{K\ i:j} & \texttt{raw\allowbreak{}Clause} & Template readings (\texttt{template\allowbreak{}Span}), then \texttt{copula} (``X is a Y'', ``X is red''), then \texttt{event\allowbreak{}Clause} (WordNet verb + case roles); \texttt{BEAM} \\
+\texttt{T\ i:j:depth:fn} & \texttt{template\allowbreak{}Span} & All accepting walks of the grammar graph over the span (section 3.2) \\
+\texttt{A\ i:j:depth} & \texttt{read\allowbreak{}Term} & Noun-phrase terms: pronouns, deictics, first names, named entities, numbers, \texttt{?VAR}, lexicon phrases, determiners + nouns, possessives, function templates (depth + 1) \\
+\end{longtable}
+
+Cost. The number of spans is O(n²). An argument slot tries every split point, so a template walk over a span of length m with k slots is O(m\^{}k) before pruning; three things keep this small: \texttt{can\allowbreak{}Follow} (the next token must be able to start the next edge), \texttt{reaches\allowbreak{}Relation}/\texttt{reaches\allowbreak{}Function} pruning, and the per-span memo. Typical sentences of 5--15 tokens parse in 2--12 ms.
+
+\subsection{Event clauses and case roles}
+
+\texttt{event\allowbreak{}Clause} handles verbs no template covers. For each split ``SUBJECT VERB \ldots{}'': the verb's WordNet senses (subclasses of \texttt{Process} become event classes), the subject's terms, then object and prepositional-phrase role assignments (\texttt{agent}, \texttt{patient}, \texttt{destination}, \texttt{origin}, \texttt{instrument}, \texttt{event\allowbreak{}Located}, \texttt{experiencer} \ldots). With a \texttt{Process\allowbreak{}Types} sheet, each candidate is checked against the rows governing the process class (\texttt{Process\allowbreak{}Types.\allowbreak{}governing}); a sense with no row that fits is rejected and logged (\texttt{Parser.\allowbreak{}rejections(\allowbreak{})}), unless no sense fits at all. Tokens that a well-typed template matched as its own words (\texttt{template\allowbreak{}Words}) are not re-read as verbs, so ``I want my car'' stays \texttt{(\allowbreak{}wants\ .\allowbreak{}.\allowbreak{}.\allowbreak{})}.
+
+\texttt{finish(\allowbreak{}CSem,\allowbreak{}\ Date\allowbreak{}Spec)} adds time: for an event \texttt{?E}, \texttt{(\allowbreak{}during\ (\allowbreak{}When\allowbreak{}Fn\ ?E)\ DATE)} for a time phrase, or with \texttt{Tense\allowbreak{}Mode.\allowbreak{}NOW} / \texttt{CLOCK} \texttt{(\allowbreak{}earlier\ (\allowbreak{}When\allowbreak{}Fn\ ?E)\ Now)} (past), \texttt{(\allowbreak{}earlier\ Now\ (\allowbreak{}When\allowbreak{}Fn\ ?E))} (future), \texttt{(\allowbreak{}during\ Now\ (\allowbreak{}When\allowbreak{}Fn\ ?E))} (present). States get \texttt{holds\allowbreak{}During} instead. \texttt{CLOCK} replaces \texttt{Now} with an existential minute built from \texttt{clock(\allowbreak{}Local\allowbreak{}Date\allowbreak{}Time)}.
+
+\subsection{Scoring}
+
+A reading's score is the sum of its parts. Higher is better; ties are broken by the formula's text, so output order is deterministic.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.3667}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Component
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Score
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Template word matched exactly / as an agreement variant & 1 / 0.9 per token \\
+Connective (if/then, and, or) & 1 each \\
+Known term & 1 + 0.5 per word + 0.5 × prior \\
+Argument type fit (\texttt{Taxonomy.\allowbreak{}fit}) & +1 fits, 0 unknown, −1 known not to fit, per argument \\
+Relation named by the template's \texttt{\&\%} linked word & +0.25 \\
+Wordless template (\texttt{"\%1\ \%2"}) with an argument that does not fit & reading dropped \\
+Unknown word read as a new term (when \texttt{allow\allowbreak{}Unknown\allowbreak{}Terms}) & low score; listed in \texttt{Result.\allowbreak{}unknown\allowbreak{}Terms} \\
+\end{longtable}
+
+\subsection{Rendering}
+
+\texttt{render(\allowbreak{}Box)} walks the DRS: referents become \texttt{exists} (or, for \texttt{EVERY}, free variables under \texttt{=\textgreater{}}, implicitly universal; \texttt{not\ exists} for \texttt{NO}, a \texttt{Collection} with a \texttt{Cardinality\allowbreak{}Fn} for \texttt{FEW}), conditions become atoms, \texttt{Imp} becomes \texttt{=\textgreater{}} with the antecedent's referents universally bound. \texttt{resolve\allowbreak{}Aliases} replaces ``the X'' placeholders with the earlier variable they refer to. \texttt{name\allowbreak{}Variables} names variables from the English noun (\texttt{a\ car} → \texttt{?C}, \texttt{John} → \texttt{?JOHN}), adding a number on a clash, and records \texttt{Result.\allowbreak{}heads}.
+
+The timing diagram below shows one \texttt{parse} call for ``John walks to a store.'' Time runs left to right; it is not to scale.
+
+\begin{figure}[H]
+\centering
+\input{figures/timing-parse}
+\caption{UML timing diagram: one \texttt{Parser.\allowbreak{}parse} call (not to scale).}\label{fig:timing-parse}
+\end{figure}
+
+The span search interleaves template walks and event clauses per span; the second \texttt{read\allowbreak{}Term} interval is mostly memo hits for spans already read. \texttt{render} runs once per surviving reading, at most \texttt{BEAM} per span and \texttt{max\allowbreak{}Results} in the end.

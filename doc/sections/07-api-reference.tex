@@ -1,0 +1,253 @@
+% API reference
+% Generated from the NL2KIF Developer's Manual.
+
+\section{API reference}
+
+The public surface is \texttt{Grammar}, \texttt{Parser} (with \texttt{Result}, \texttt{Tense\allowbreak{}Mode}), \texttt{Process\allowbreak{}Types}, \texttt{Simplifier}, \texttt{Llm\allowbreak{}Client}, \texttt{Sigma\allowbreak{}Rs}, and the building blocks \texttt{Kif\allowbreak{}Reader}, \texttt{Template}, \texttt{Taxonomy}, \texttt{Tokenizer}, \texttt{Word\allowbreak{}Net}. Question answering, discourse, the frontier policy and the output writers are package-private; section 8 shows how to reach them. No method is thread-safe unless stated.
+
+\subsection{Grammar}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.4167}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5833}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Member
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contract
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{static\ Grammar\ load(\allowbreak{}Path\ file)\ throws\ IOException} & Reads a grammar file. \textasciitilde1.1 s and \textasciitilde150 MB of live heap for SUMO. Throws on I/O errors or a file that is not \texttt{SUMO-GRAMMAR\ 1}. Does not apply \texttt{data/\allowbreak{}word-preferences.\allowbreak{}csv} (see 7.10). \\
+\texttt{static\ Grammar\ from\allowbreak{}Reader(\allowbreak{}Kif\allowbreak{}Reader\ r)} & Builds a grammar from parsed \texttt{.\allowbreak{}kif} content; calls \texttt{add\allowbreak{}All} and \texttt{compute\allowbreak{}Reach}. Follow with \texttt{add\allowbreak{}Default\allowbreak{}Phrases(\allowbreak{})} and, optionally, \texttt{Word\allowbreak{}Net.\allowbreak{}load(\allowbreak{}dir,\allowbreak{}\ grammar)}. \\
+\texttt{void\ save(\allowbreak{}Path\ file)\ throws\ IOException} & Writes the TSV format (section 3.5). \\
+\texttt{void\ add\allowbreak{}All(\allowbreak{}Kif\allowbreak{}Reader\ r)} & Adds templates, termFormats and taxonomy statements; recomputes reachability. Use it to extend a loaded grammar with extra \texttt{.\allowbreak{}kif} (\texttt{translate\ -t}). \\
+\texttt{boolean\ add\allowbreak{}Template(\allowbreak{}Template\ t)} & Adds the template's usable forms to the graph; false if neither form is usable. Call \texttt{compute\allowbreak{}Reach(\allowbreak{})} after a batch of additions. \\
+\texttt{void\ add\allowbreak{}Term(\allowbreak{}String\ symbol,\allowbreak{}\ String\ phrase,\allowbreak{}\ double\ prior)} & Adds a lexicon phrase; the max prior per (phrase, symbol) is kept. \\
+\texttt{void\ prefer\allowbreak{}Term(\allowbreak{}String\ symbol,\allowbreak{}\ String\ phrase,\allowbreak{}\ double\ prior)} & Moves \texttt{symbol} to the front for \texttt{phrase} and sets its prior. \\
+\texttt{List\textless{}String\textgreater{}\ lookup\allowbreak{}Term(\allowbreak{}String\ key)} & Symbols for a phrase key (\texttt{Tokenizer.\allowbreak{}key(\allowbreak{}Tokenizer.\allowbreak{}tokenize\allowbreak{}Lower(\allowbreak{}phrase))}), best first; empty list if none. \\
+\texttt{List\textless{}Wn\allowbreak{}Sense\textgreater{}\ word\allowbreak{}Net\allowbreak{}Senses(\allowbreak{}char\ pos,\allowbreak{}\ String\ lemma)} & WordNet senses for \texttt{pos} in \texttt{n\ v\ a\ r}. \\
+\texttt{final\ Taxonomy\ taxonomy}, \texttt{State\ root}, \texttt{states(\allowbreak{})}, \texttt{templates(\allowbreak{})}, \texttt{lexicon(\allowbreak{})} & Read-only views. \\
+\texttt{int\ add\allowbreak{}Default\allowbreak{}Phrases(\allowbreak{})} & Adds a phrase for each taxonomy symbol with none (\texttt{Connective\allowbreak{}Tissue} → ``connective tissue''); returns the count. \\
+\texttt{void\ set\allowbreak{}Kb\allowbreak{}Files(\allowbreak{}List\textless{}Kb\allowbreak{}Files.\allowbreak{}Entry\textgreater{},\allowbreak{}\ boolean\ dev)}, \texttt{kb\allowbreak{}Files(\allowbreak{})} & The knowledge-base file record used by \texttt{kb-check} and sigma-rs synchronisation. \\
+\end{longtable}
+
+Thread safety: not thread-safe, even read-only, because \texttt{taxonomy} caches lookups in plain \texttt{Hash\allowbreak{}Map}s while parsing. Confine a \texttt{Grammar} and its parsers to one thread, serialize \texttt{parse} calls, or apply the two-line fix in 9.3.
+
+\subsection{Parser}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\BuiltInTok{Parser}\NormalTok{ parser }\OperatorTok{=} \KeywordTok{new} \BuiltInTok{Parser}\OperatorTok{(}\NormalTok{grammar}\OperatorTok{)}          \CommentTok{// cheap: no copying of the grammar}
+    \OperatorTok{.}\FunctionTok{allowUnknownTerms}\OperatorTok{(}\KeywordTok{true}\OperatorTok{)}                 \CommentTok{// default true: unknown words may become new terms}
+    \OperatorTok{.}\FunctionTok{maxResults}\OperatorTok{(}\DecValTok{10}\OperatorTok{)}                          \CommentTok{// default 10}
+    \OperatorTok{.}\FunctionTok{maxFunctionDepth}\OperatorTok{(}\DecValTok{3}\OperatorTok{)}                     \CommentTok{// default 3: nesting of function templates}
+    \OperatorTok{.}\FunctionTok{tenseMode}\OperatorTok{(}\BuiltInTok{Parser}\OperatorTok{.}\FunctionTok{TenseMode}\OperatorTok{.}\FunctionTok{IGNORE}\OperatorTok{)}      \CommentTok{// default IGNORE; NOW or CLOCK add temporal atoms}
+    \OperatorTok{.}\FunctionTok{clock}\OperatorTok{(}\KeywordTok{null}\OperatorTok{)}                             \CommentTok{// CLOCK\textquotesingle{}s time; null = the system clock at each parse}
+    \OperatorTok{.}\FunctionTok{processTypes}\OperatorTok{(}\KeywordTok{null}\OperatorTok{)}                      \CommentTok{// a ProcessTypes sheet, or null = no case{-}role checks}
+    \OperatorTok{.}\FunctionTok{namedIndividuals}\OperatorTok{(}\KeywordTok{false}\OperatorTok{);}                \CommentTok{// true: "Kim" is a constant Kim, not ?KIM}
+\BuiltInTok{List}\OperatorTok{\textless{}}\BuiltInTok{Parser}\OperatorTok{.}\FunctionTok{Result}\OperatorTok{\textgreater{}}\NormalTok{ results }\OperatorTok{=}\NormalTok{ parser}\OperatorTok{.}\FunctionTok{parse}\OperatorTok{(}\StringTok{"John walks to a store."}\OperatorTok{);}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.4000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Member
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contract
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{List\textless{}Result\textgreater{}\ parse(\allowbreak{}String\ sentence)} & Readings, best first (score descending, then formula text). Empty if none. Never null; does not throw on bad English. One sentence per call: split text first (e.g.~on \texttt{.\allowbreak{}}/\texttt{?}/\texttt{!}). \\
+\texttt{List\textless{}String\textgreater{}\ rejections(\allowbreak{})} & After \texttt{parse}: why event readings were rejected by the ProcessTypes sheet (human-readable). \\
+\texttt{List\textless{}String\textgreater{}\ unknown\allowbreak{}Words(\allowbreak{})} & After \texttt{parse}: words found in neither the lexicon nor WordNet. Use it to explain an empty result. \\
+\texttt{List\textless{}String\textgreater{}\ dropped\allowbreak{}Terms(\allowbreak{})} & After \texttt{parse}: symbols that made readings invalid (not in SUMO), so those readings were dropped. \\
+\texttt{Tense\allowbreak{}Mode\ current\allowbreak{}Tense\allowbreak{}Mode(\allowbreak{})}, \texttt{Grammar\ grammar(\allowbreak{})} & Accessors. \\
+\texttt{Vampire\allowbreak{}Qa.\allowbreak{}Types\ types(\allowbreak{})} & A view of the taxonomy for \texttt{Vampire\allowbreak{}Qa}. \\
+\texttt{String\ translate(\allowbreak{}String\ sentence)} & Convenience: the best reading's formula, or \texttt{null}. \\
+\texttt{boolean\ is\allowbreak{}Verb\allowbreak{}Form(\allowbreak{}String)}, \texttt{List\textless{}String\textgreater{}\ singulars\allowbreak{}Of(\allowbreak{}String)}, \texttt{String\ tense\allowbreak{}Of\allowbreak{}Word(\allowbreak{}String)} & Morphology helpers used by \texttt{Discourse}. \\
+\end{longtable}
+
+State: a \texttt{Parser} keeps per-call caches and the rejection log in fields. Use one instance per thread; reuse it across calls (setters may be changed between calls). Memory per parse is small (the memo is dropped at the next call).
+
+\texttt{Parser.\allowbreak{}Result} (immutable apart from \texttt{heads}):
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7667}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Field
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Meaning
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{String\ kif} & The SUO-KIF formula. Variables are upper case (\texttt{?JOHN}, \texttt{?W}); free variables are implicitly universal. \\
+\texttt{double\ score} & Ranking score (section 4.4). Comparable only between readings of the same sentence. \\
+\texttt{List\textless{}String\textgreater{}\ unknown\allowbreak{}Terms} & Terms invented for words outside the vocabulary. A term also given a \texttt{(\allowbreak{}names\ ".\allowbreak{}.\allowbreak{}.\allowbreak{}"\ X)} atom is an explained proper name; any other is a guess. Treat a non-empty list without \texttt{names} as a low-quality reading. \\
+\texttt{Map\textless{}String,\allowbreak{}String\textgreater{}\ heads} & Variable → English head word. \\
+\texttt{to\allowbreak{}String(\allowbreak{})} & \texttt{KIF\ \ \ {[}\allowbreak{}score\ 9.\allowbreak{}3,\allowbreak{}\ new\ terms:\ {[}\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{}{]}{]}} \\
+\end{longtable}
+
+\subsection{ProcessTypes}
+
+\texttt{static\ Process\allowbreak{}Types\ load(\allowbreak{}Path\ csv)\ throws\ IOException} reads the case-role sheet (default \texttt{data/\allowbreak{}Process\allowbreak{}Types.\allowbreak{}csv}, 2,502 rows for 1,629 process classes). Each \texttt{Row(\allowbreak{}line,\allowbreak{}\ process,\allowbreak{}\ subject,\allowbreak{}\ object,\allowbreak{}\ indirect,\allowbreak{}\ helper,\allowbreak{}\ verb\allowbreak{}Form)} has three \texttt{Slot(\allowbreak{}cls,\allowbreak{}\ attr,\allowbreak{}\ role,\allowbreak{}\ prep)}s. \texttt{governing(\allowbreak{}proc,\allowbreak{}\ taxonomy)} returns the nearest class, going up \texttt{subclass}, with informative rows; \texttt{rows\allowbreak{}Of(\allowbreak{}proc)} returns those rows. Read-only after load; shareable.
+
+\subsection{Simplifier}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.4000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Member
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contract
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{Simplifier(\allowbreak{}Llm\allowbreak{}Client\ llm,\allowbreak{}\ Parser\ parser,\allowbreak{}\ String\ system\allowbreak{}Prompt)} & Shares \texttt{parser} (not thread-safe: use per thread). \\
+\texttt{mode(\allowbreak{}Mode.\allowbreak{}AUTO\ \textbackslash{}\textbar{}\ Mode.\allowbreak{}ALWAYS)} & \texttt{AUTO}: only inputs with problems go to the model. \texttt{ALWAYS}: every input is rewritten. \\
+\texttt{max\allowbreak{}Attempts(\allowbreak{}int)} & Model calls per input, default 3, minimum 1. \\
+\texttt{validator(\allowbreak{}Function\textless{}Parser.\allowbreak{}Result,\allowbreak{}\ List\textless{}String\textgreater{}\textgreater{}\ check)} & Extra problems for the best reading of each rewritten sentence, e.g.~sigma-rs validation. Empty list = acceptable. \\
+\texttt{Outcome\ process(\allowbreak{}String\ input)} & Never throws for model failures: \texttt{Outcome.\allowbreak{}error(\allowbreak{})} carries the message and \texttt{chosen(\allowbreak{})} is the input. \\
+\texttt{static\ String\ load\allowbreak{}Prompt(\allowbreak{}Path\ file,\allowbreak{}\ Path\ grammar\allowbreak{}File)\ throws\ IOException} & \texttt{file}, or \texttt{data/\allowbreak{}simplify-prompt.\allowbreak{}txt} in the working directory or beside the grammar. \\
+\end{longtable}
+
+\texttt{Outcome(\allowbreak{}input,\allowbreak{}\ chosen,\allowbreak{}\ simplified,\allowbreak{}\ attempts,\allowbreak{}\ error)}; \texttt{Attempt(\allowbreak{}text,\allowbreak{}\ sentences,\allowbreak{}\ problems)}; \texttt{Parsed(\allowbreak{}sentence,\allowbreak{}\ results,\allowbreak{}\ rejections)}.
+
+\subsection{LlmClient}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\KeywordTok{public} \KeywordTok{interface}\NormalTok{ LlmClient }\OperatorTok{\{}
+    \KeywordTok{record} \FunctionTok{Message}\OperatorTok{(}\BuiltInTok{String}\NormalTok{ role}\OperatorTok{,} \BuiltInTok{String}\NormalTok{ content}\OperatorTok{)} \OperatorTok{\{\}}          \CommentTok{// role: system | user | assistant}
+    \BuiltInTok{String} \FunctionTok{chat}\OperatorTok{(}\BuiltInTok{List}\OperatorTok{\textless{}}\NormalTok{Message}\OperatorTok{\textgreater{}}\NormalTok{ conversation}\OperatorTok{)} \KeywordTok{throws} \BuiltInTok{IOException}\OperatorTok{;}
+    \BuiltInTok{String} \FunctionTok{describe}\OperatorTok{();}                                       \CommentTok{// for logs}
+    \DataTypeTok{static}\NormalTok{ LlmClient }\FunctionTok{of}\OperatorTok{(}\BuiltInTok{String}\NormalTok{ spec}\OperatorTok{,} \BuiltInTok{String}\NormalTok{ url}\OperatorTok{,} \BuiltInTok{Duration}\NormalTok{ timeout}\OperatorTok{);}   \CommentTok{// IllegalArgumentException on a bad spec}
+    \DataTypeTok{static} \BuiltInTok{String} \FunctionTok{stripThinking}\OperatorTok{(}\BuiltInTok{String}\NormalTok{ text}\OperatorTok{);}
+\OperatorTok{\}}
+\end{Highlighting}
+\end{Shaded}
+
+\subsection{SigmaRs}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.4167}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5833}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Member
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contract
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{Sigma\allowbreak{}Rs(\allowbreak{}String\ executable,\allowbreak{}\ List\textless{}String\textgreater{}\ global\allowbreak{}Args,\allowbreak{}\ String\ backend,\allowbreak{}\ int\ timeout\allowbreak{}Secs)\ throws\ IOException} & \texttt{executable}: the sigma-rs \texttt{sumo} binary. \texttt{global\allowbreak{}Args}: e.g.~\texttt{-\/-db\ DIR}, \texttt{-f\ FILE}. \texttt{backend}: \texttt{null} (sigma-rs default) or a value of \texttt{backend\allowbreak{}Name}. \texttt{timeout\allowbreak{}Secs}: prover limit for \texttt{check\allowbreak{}Consistency}. Creates a temporary work directory. \\
+\texttt{static\ String\ backend\allowbreak{}Name(\allowbreak{}String\ prover)} & \texttt{native}, \texttt{vampire} (→ \texttt{subprocess}), \texttt{eprover}, \texttt{embedded}; \texttt{Illegal\allowbreak{}Argument\allowbreak{}Exception} otherwise. \\
+\texttt{static\ List\textless{}String\textgreater{}\ project\allowbreak{}Files(\allowbreak{}Grammar\ g,\allowbreak{}\ Path\ grammar\allowbreak{}File)} & \texttt{-f} arguments for the grammar's project \texttt{.\allowbreak{}kif} files. \\
+\texttt{Validation\ validate(\allowbreak{}String\ kif)} & Never throws; check \texttt{ran(\allowbreak{})}. \texttt{errors(\allowbreak{})\ \textgreater{}\ 0} means the formula is not well-formed or ill-typed. \\
+\texttt{Consistency\ check\allowbreak{}Consistency(\allowbreak{}String\ kif,\allowbreak{}\ String\ note)} & Never throws; \texttt{verdict(\allowbreak{})}. \\
+\texttt{Ask\allowbreak{}Result\ ask(\allowbreak{}String\ conjecture,\allowbreak{}\ int\ timeout\allowbreak{}Secs)} / \texttt{ask(\allowbreak{}conj,\allowbreak{}\ timeout,\allowbreak{}\ List\textless{}Path\textgreater{}\ extra\allowbreak{}Files)} & Never throws; \texttt{answer(\allowbreak{})}, \texttt{bindings(\allowbreak{})} (variable → value), \texttt{transcript(\allowbreak{})}, \texttt{detail(\allowbreak{})}, \texttt{skolems(\allowbreak{})}. \\
+\texttt{Output\ load(\allowbreak{}Path\ kif\allowbreak{}File)} & Asserts a file into the database (\texttt{-\/-db} must be among \texttt{global\allowbreak{}Args}). \\
+\texttt{Sigma\allowbreak{}Rs\ question\allowbreak{}Answering(\allowbreak{}Vampire\allowbreak{}Qa)} & Routes \texttt{ask} through Vampire (normally set by \texttt{Vampire\allowbreak{}Qa.\allowbreak{}configure}). \\
+\texttt{String\ version(\allowbreak{})} & \texttt{sumo\ -\/-version}, or \texttt{null} when it does not run: use as a health check. \\
+\end{longtable}
+
+Each call starts a process; calls from several threads are safe only on separate instances (each has its own work directory).
+
+\subsection{Grammar building blocks}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.1167}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.8833}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Class
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Members
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{Kif\allowbreak{}Reader} & \texttt{new\ Kif\allowbreak{}Reader(\allowbreak{}lang\ -\textgreater{}\ lang.\allowbreak{}starts\allowbreak{}With(\allowbreak{}"English"))}; \texttt{read(\allowbreak{}Path)}, \texttt{read\allowbreak{}String(\allowbreak{}text,\allowbreak{}\ source\allowbreak{}Name)}; public lists \texttt{templates}, \texttt{terms}, \texttt{instances}, \texttt{subclasses}, \texttt{domains}, \texttt{sub\allowbreak{}Attributes}, \texttt{subrelations}, \texttt{ranges}, \texttt{warnings}. \\
+\texttt{Template} & \texttt{new\ Template(\allowbreak{}language,\allowbreak{}\ relation,\allowbreak{}\ format\allowbreak{}String)}; \texttt{expand(\allowbreak{}negated)}, \texttt{arity(\allowbreak{})}, \texttt{has\allowbreak{}Negated\allowbreak{}Form(\allowbreak{})}, \texttt{is\allowbreak{}Supported(\allowbreak{})}, \texttt{problem(\allowbreak{})}. \\
+\texttt{Taxonomy} & \texttt{is\allowbreak{}Subclass}, \texttt{is\allowbreak{}Instance}, \texttt{classes\allowbreak{}Of}, \texttt{superclasses}, \texttt{domain(\allowbreak{}rel,\allowbreak{}\ arg)}, \texttt{domain\allowbreak{}Subclass}, \texttt{range}, \texttt{subrelations\allowbreak{}Of}, \texttt{fit(\allowbreak{}rel,\allowbreak{}\ arg,\allowbreak{}\ constant,\allowbreak{}\ instance\allowbreak{}Of,\allowbreak{}\ class\allowbreak{}Under)} → 1 fits, 0 unknown, −1 does not fit. \\
+\texttt{Tokenizer} & \texttt{tokenize(\allowbreak{}text)} (keeps case; splits punctuation, keeps \texttt{?VAR}), \texttt{tokenize\allowbreak{}Lower}, \texttt{normalize(\allowbreak{}tokens)} (pairs of original and normalized form), \texttt{key(\allowbreak{}words)}. \\
+\texttt{Word\allowbreak{}Net} & \texttt{static\ Stats\ load(\allowbreak{}Path\ word\allowbreak{}Net\allowbreak{}Mappings\allowbreak{}Dir,\allowbreak{}\ Grammar\ grammar)\ throws\ IOException}. \\
+\end{longtable}
+
+\subsection{Package-private classes}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.1500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.8500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Class
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Use from a facade in \texttt{englishtokif}
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{Questions} & \texttt{looks\allowbreak{}Like\allowbreak{}Question}, \texttt{rewrite}, \texttt{readings}, \texttt{conjecture} (section 5.2) \\
+\texttt{Answerer} & \texttt{asks(\allowbreak{}parser,\allowbreak{}\ rewrite,\allowbreak{}\ readings)}, \texttt{write\allowbreak{}Facts}, \texttt{answer(\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{})} (section 5.3) \\
+\texttt{Vampire\allowbreak{}Qa} & \texttt{configure(\allowbreak{}sigma,\allowbreak{}\ vampire\allowbreak{}Path,\allowbreak{}\ options,\allowbreak{}\ off,\allowbreak{}\ backend,\allowbreak{}\ parser)}; \texttt{null} result = Vampire not available \\
+\texttt{Discourse} & \texttt{new\ Discourse(\allowbreak{}grammar)}, \texttt{resolve}, \texttt{keeping}, \texttt{apply\allowbreak{}Possessives}, \texttt{add} \\
+\texttt{Frontier} & \texttt{client(\allowbreak{}settings,\allowbreak{}\ local,\allowbreak{}\ Print\allowbreak{}Stream)}, \texttt{authorized(\allowbreak{})}, \texttt{api\allowbreak{}Key(\allowbreak{})}, \texttt{query(\allowbreak{}claude)} \\
+\texttt{Main} & \texttt{load\allowbreak{}Grammar(\allowbreak{}Path)} (load + word preferences), \texttt{load\allowbreak{}Process\allowbreak{}Types(\allowbreak{}arg,\allowbreak{}\ grammar\allowbreak{}File)}, \texttt{sigma\allowbreak{}Problems(\allowbreak{}parser,\allowbreak{}\ validation,\allowbreak{}\ kif)} \\
+\texttt{Kif\allowbreak{}Out}, \texttt{Transcript}, \texttt{Kif\allowbreak{}Compare} & \texttt{.\allowbreak{}kif} file writer; transcript of verdicts; formula equivalence up to renaming and reordering (\texttt{Kif\allowbreak{}Compare.\allowbreak{}equivalent(\allowbreak{}a,\allowbreak{}\ b)}) \\
+\end{longtable}
+
+\subsection{Errors and side effects}
+
+\begin{itemize}
+\tightlist
+\item
+  \texttt{Parser}, \texttt{Simplifier}, \texttt{Sigma\allowbreak{}Rs} report failures in return values, not exceptions, except \texttt{IOException} from constructors and loaders.
+\item
+  \texttt{Progress} writes spinners and log lines to \texttt{System.\allowbreak{}err} (verbosity 0 by default). \texttt{Vampire\allowbreak{}Qa.\allowbreak{}configure}, \texttt{Main.\allowbreak{}load\allowbreak{}Process\allowbreak{}Types} and \texttt{Frontier.\allowbreak{}client} print one-line notes to \texttt{System.\allowbreak{}err} or the given stream. Redirect \texttt{System.\allowbreak{}err} if that matters to the host.
+\item
+  \texttt{Main.\allowbreak{}load\allowbreak{}Process\allowbreak{}Types} calls \texttt{System.\allowbreak{}exit(\allowbreak{}2)} when an explicitly named sheet is missing; load sheets with \texttt{Process\allowbreak{}Types.\allowbreak{}load} in host code.
+\item
+  External programs inherit the host's environment; \texttt{Sigma\allowbreak{}Rs} may set \texttt{SIGMA\_\allowbreak{}HOME} for its child processes.
+\end{itemize}
+
+\subsection{Data files a host must ship}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.4667}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+File
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Needed by
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{sumo.\allowbreak{}grammar} & \texttt{Grammar.\allowbreak{}load} \\
+\texttt{data/\allowbreak{}word-preferences.\allowbreak{}csv} & \texttt{Main.\allowbreak{}load\allowbreak{}Grammar} (optional; better lexical choices) \\
+\texttt{data/\allowbreak{}Process\allowbreak{}Types.\allowbreak{}csv}, \texttt{data/\allowbreak{}Preposition\allowbreak{}Rules.\allowbreak{}csv} & \texttt{Process\allowbreak{}Types.\allowbreak{}load} and event-clause preposition rules \\
+\texttt{data/\allowbreak{}simplify-prompt.\allowbreak{}txt} & \texttt{Simplifier.\allowbreak{}load\allowbreak{}Prompt} \\
+\texttt{data/\allowbreak{}extra-formats.\allowbreak{}kif}, \texttt{extra-terms.\allowbreak{}kif}, \texttt{tense.\allowbreak{}kif}, \texttt{example.\allowbreak{}kif} & sigma-rs (\texttt{-f}), so the prover knows the grammar's extra terms such as \texttt{Now} \\
+\end{longtable}

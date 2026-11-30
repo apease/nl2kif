@@ -1,0 +1,16 @@
+flowchart LR
+  KIF["SUMO .kif files\nformat / termFormat\ninstance / subclass / domain"] --> KR[KifReader]
+  WN["WordNetMappings"] --> WNet[WordNet]
+  KR --> G[(Grammar\nstate graph + lexicon\n+ Taxonomy)]
+  WNet --> G
+  G -- save/load --> GF[["sumo.grammar\n(TSV text file)"]]
+  E["English sentence"] --> S{Simplifier\noptional}
+  S -- rewrite --> LLM["LlmClient\nClaude / Ollama / OpenAI / command"]
+  S --> P[Parser]
+  G --> P
+  PT["ProcessTypes.csv"] --> P
+  P --> R["List&lt;Parser.Result&gt;\nkif + score"]
+  R --> V["SigmaRs.validate\nsyntax + types"]
+  R --> C["SigmaRs.checkConsistency\nprover audit"]
+  Q["Question"] --> QS[Questions] --> P
+  QS --> A[Answerer] --> SR["SigmaRs.ask / VampireQa"]

@@ -1,0 +1,16 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Claude_0
+  Claude_0 --> Claude_50 : used >= 50% / print notice
+  Claude_50 --> Claude_75 : used >= 75% / notice
+  Claude_75 --> Claude_90 : used >= 90% / notice
+  Claude_0 --> Local : used >= 95% / notice, localUntil = reset
+  Claude_50 --> Local : used >= 95%
+  Claude_75 --> Local : used >= 95%
+  Claude_90 --> Local : used >= 95%
+  Claude_50 --> Claude_0 : used drops below the noticed level (budget reset)
+  Claude_75 --> Claude_0 : budget reset
+  Claude_90 --> Claude_0 : budget reset
+  Local --> Claude_0 : now >= localUntil / "budget has reset" notice
+  Claude_0 --> FallbackCall : Claude call fails and local != null
+  FallbackCall --> Claude_0 : reply from local; next call tries Claude again

@@ -7,3 +7,9 @@ nl2kif.zip
 selftest.html
 nl2kif.jar
 sumo-dev.grammar
+# LaTeX build files of doc/
+doc/*.aux
+doc/*.log
+doc/*.out
+doc/*.toc
+doc/*.lof

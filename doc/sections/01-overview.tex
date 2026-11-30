@@ -1,0 +1,44 @@
+% Overview
+% Generated from the NL2KIF Developer's Manual.
+
+\section{Overview}
+
+NL2KIF (Java package \texttt{englishtokif}, Java 17+, no dependencies) turns restricted English into SUO-KIF formulas over SUMO terms, and answers questions by proving them. This manual covers the Java implementation, version 2026-11-29.4. The Rust port (nl2kif-rs) has the same behaviour and command line; Appendix A covers its library API.
+
+The pipeline, by stage:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.0\linewidth,height=0.8\textheight,keepaspectratio]{figures/pipeline}
+\caption{The NL2KIF pipeline, by stage.}\label{fig:pipeline}
+\end{figure}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3167}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Stage
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Class
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Cost (typical)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Build grammar from SUMO (once) & \texttt{Kif\allowbreak{}Reader}, \texttt{Word\allowbreak{}Net}, \texttt{Grammar.\allowbreak{}from\allowbreak{}Reader}, \texttt{Grammar.\allowbreak{}save} & 4 s, \textasciitilde1 GB heap \\
+Load grammar & \texttt{Grammar.\allowbreak{}load} & 1.1 s, \textasciitilde380 MB RSS \\
+Parse one sentence & \texttt{Parser.\allowbreak{}parse} & 4--12 ms after JIT warm-up \\
+Validate a formula & \texttt{Sigma\allowbreak{}Rs.\allowbreak{}validate} (external process) & one sigma-rs run \\
+Answer a question & \texttt{Answerer.\allowbreak{}answer} → \texttt{Sigma\allowbreak{}Rs.\allowbreak{}ask} (external prover) & up to the prover time limit, default 30 s \\
+Simplify a sentence & \texttt{Simplifier.\allowbreak{}process} → \texttt{Llm\allowbreak{}Client.\allowbreak{}chat} & one to three model calls \\
+\end{longtable}
+
+\textbf{Source layout.} \texttt{src/\allowbreak{}englishtokif/\allowbreak{}*.\allowbreak{}java} (30 classes, \textasciitilde22,600 lines; \texttt{Parser} is 7,000). Data in \texttt{data/\allowbreak{}}: \texttt{extra-formats.\allowbreak{}kif}, \texttt{extra-terms.\allowbreak{}kif}, \texttt{tense.\allowbreak{}kif}, \texttt{example.\allowbreak{}kif} (built into the grammar), \texttt{Process\allowbreak{}Types.\allowbreak{}csv} and \texttt{Preposition\allowbreak{}Rules.\allowbreak{}csv} (case-role constraints), \texttt{simplify-prompt.\allowbreak{}txt} (LLM system prompt), \texttt{word-preferences.\allowbreak{}csv} (lexicon priors applied at load). Test problems in \texttt{tests/\allowbreak{}nl2kif-tests.\allowbreak{}txt}; JUnit tests in \texttt{test/\allowbreak{}englishtokif/\allowbreak{}}.
+
+\textbf{Build.} \texttt{.\allowbreak{}/\allowbreak{}build.\allowbreak{}sh} compiles into \texttt{build/\allowbreak{}}; \texttt{.\allowbreak{}/\allowbreak{}build.\allowbreak{}sh\ -\/-grammar\ -\/-sumo\ DIR} builds \texttt{sumo.\allowbreak{}grammar}; \texttt{.\allowbreak{}/\allowbreak{}build.\allowbreak{}sh\ -\/-jar} makes \texttt{nl2kif.\allowbreak{}jar}. To embed, put \texttt{build/\allowbreak{}} or \texttt{nl2kif.\allowbreak{}jar} on the classpath and ship \texttt{sumo.\allowbreak{}grammar} and \texttt{data/\allowbreak{}} with the application.
+
+\textbf{External processes.} sigma-rs (\texttt{sumo} binary: validate, audit, load, ask), Vampire (question answering with answer literals), and an LLM (Anthropic Messages API, Ollama, an OpenAI-compatible server, or a shell command). All are optional: \texttt{Parser} alone needs only a \texttt{Grammar}.

@@ -1,0 +1,87 @@
+classDiagram
+  direction TB
+  class LlmClient {
+    <<interface>>
+    +chat(List~Message~) String
+    +describe() String
+    +of(String spec, String url, Duration)$ LlmClient
+  }
+  class Ollama
+  class OpenAi
+  class Command
+  class Claude {
+    <<package>>
+    +send(List~Message~, int) String
+    +lastBudget() Budget
+  }
+  class Budgeted {
+    <<package>>
+    -noticed int
+    -localUntil Instant
+  }
+  class Simplifier {
+    +Simplifier(LlmClient, Parser, String prompt)
+    +mode(Mode) Simplifier
+    +maxAttempts(int) Simplifier
+    +validator(Function) Simplifier
+    +process(String) Outcome
+  }
+  class SigmaRs {
+    +SigmaRs(String exe, List~String~ args, String backend, int timeout)
+    +validate(String kif) Validation
+    +checkConsistency(String kif, String note) Consistency
+    +load(Path kif) Output
+    +ask(String conj, int timeout, List~Path~) AskResult
+    +questionAnswering(VampireQa) SigmaRs
+    +contradictionProof(String, String) String
+    +version() String
+  }
+  class VampireQa {
+    <<package>>
+    +configure(SigmaRs, String, String, boolean, String, Parser)$ VampireQa
+    ~ask(SigmaRs, String, int, List~Path~) Result
+  }
+  class Questions {
+    <<package>>
+    +looksLikeQuestion(String)$ boolean
+    +rewrite(String)$ Rewrite
+    +readings(Parser, Rewrite, int)$ List~Reading~
+    +conjecture(Parser, Rewrite, String)$ String
+  }
+  class Answerer {
+    <<package>>
+    +asks(Parser, Rewrite, List~Reading~)$ List~Ask~
+    +writeFacts(Path, List~String[]~)$
+    +answer(SigmaRs, Rewrite, List~Ask~, List~String[]~, Path, int, PrintWriter)$ Answer
+  }
+  class Discourse {
+    <<package>>
+    +resolve(String, Parser, String tense) Rewrite
+    +add(int, String, String, Map, String, Parser) Box
+    +applyPossessives(String, List~Resolution~) String
+  }
+  class Chat {
+    <<package>>
+  }
+  class SigmaSync {
+    <<package>>
+    +ensure(String exe, Path db, Grammar, int)$ String
+  }
+  LlmClient <|.. Ollama
+  LlmClient <|.. OpenAi
+  LlmClient <|.. Command
+  LlmClient <|.. Claude
+  LlmClient <|.. Budgeted
+  Budgeted --> Claude
+  Budgeted --> LlmClient : local fallback
+  Simplifier --> LlmClient
+  Simplifier --> Parser
+  SigmaRs --> VampireQa : optional
+  Answerer ..> SigmaRs
+  Answerer ..> Questions
+  Questions ..> Parser
+  Chat --> Parser
+  Chat --> SigmaRs
+  Chat --> Discourse
+  Chat --> Simplifier
+  SigmaSync ..> SigmaRs : loads KB

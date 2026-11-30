@@ -1,0 +1,21 @@
+% UML timing diagram: one Parser.parse call ("John walks to a store."), not to scale.
+\begin{tikzpicture}
+  \foreach \t in {1.2,2.2,3.2,7,8,9} {\tdguide{\t}{9}}
+  \tdphase{0}{1.2}{rewrites}
+  \tdphase{1.2}{2.2}{modal}
+  \tdphase{2.2}{3.2}{tokenize}
+  \tdphase{3.2}{7}{span search (memo, beam 8)}
+  \tdphase{7}{8}{render}
+  \tdphase{8}{9}{dedupe}
+  \tdphase{9}{10}{filter}
+  \tdlane{0}{caller}{}{0/0.25,9.75/10}
+  \tdlane{1}{\texttt{Parser.parse}}{}{0/10}
+  \tdlane{2}{\texttt{parse0}}{}{1.2/9}
+  \tdlane{3}{\texttt{parsePlain}}{}{2.2/9}
+  \tdlane{4}{S, D, C, TC}{span nonterminals}{3.2/7}
+  \tdlane{5}{\texttt{rawClause} (K)}{}{3.4/6.8}
+  \tdlane{6}{\texttt{templateSpan}, \texttt{walk}}{\texttt{readTerm} (T, A)}{3.5/4.8,5.6/6.2}
+  \tdlane{7}{\texttt{eventClause}}{ProcessTypes check}{4.8/6.6}
+  \tdlane{8}{\texttt{render}}{\texttt{nameVariables}}{7/8}
+  \draw[-latex,black!50] (0,-8.25) -- (10*\tdunit,-8.25) node[below left,font=\scriptsize,text=black!60] {time};
+\end{tikzpicture}

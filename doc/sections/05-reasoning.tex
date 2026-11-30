@@ -1,0 +1,94 @@
+% Reasoning: validation, consistency, questions, discourse
+% Generated from the NL2KIF Developer's Manual.
+
+\section{Reasoning: validation, consistency, questions, discourse}
+
+All reasoning runs in external processes. \texttt{Sigma\allowbreak{}Rs} starts one \texttt{sumo} process per call (no daemon, no shared state besides the LMDB database), so each call costs a process start plus the work.
+
+\subsection{sigma-rs commands}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1356}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2542}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2542}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3559}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Command run
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Parsed from
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Returns
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{validate(\allowbreak{}kif)} & \texttt{sumo\ {[}\allowbreak{}global\ args{]}\ validate\ KIF} & stdout summary ``Validated formula: \ldots: N errors, M warnings''; stderr diagnostics & \texttt{Validation(\allowbreak{}errors,\allowbreak{}\ warnings,\allowbreak{}\ messages,\allowbreak{}\ failure)}; \texttt{ran(\allowbreak{})} is false when the process failed; \texttt{unknown\allowbreak{}Symbols(\allowbreak{})} lists terms the KB lacks \\
+\texttt{check\allowbreak{}Consistency(\allowbreak{}kif,\allowbreak{}\ note)} & \texttt{sumo\ audit\ BUNDLE.\allowbreak{}kif.\allowbreak{}tq\ -\/-json\ -\/-timeout\ S\ {[}\allowbreak{}-\/-backend\ B{]}} & JSON \texttt{inconsistent}, \texttt{contradictions{[}\allowbreak{}{]}.\allowbreak{}axioms{[}\allowbreak{}{]}} & \texttt{Consistency(\allowbreak{}verdict,\allowbreak{}\ contradictions,\allowbreak{}\ detail)}; verdict \texttt{CONTRADICTION}, \texttt{NO\_\allowbreak{}CONTRADICTION\_\allowbreak{}FOUND} (not a proof of consistency) or \texttt{ERROR} \\
+\texttt{load(\allowbreak{}kif\allowbreak{}File)} & \texttt{sumo\ load\ -f\ FILE} & exit status & \texttt{Output(\allowbreak{}exit,\allowbreak{}\ stdout,\allowbreak{}\ stderr,\allowbreak{}\ failure)} \\
+\texttt{ask(\allowbreak{}conj,\allowbreak{}\ timeout,\allowbreak{}\ extra\allowbreak{}Files)} & \texttt{sumo\ ask\ -f\ EXTRA.\allowbreak{}.\allowbreak{}.\allowbreak{}\ CONJ\ -\/-timeout\ S\ -\/-proof\ kif}, or \texttt{Vampire\allowbreak{}Qa} when configured & ``Result: Proved'' and binding lines; or Vampire's SZS status and answer tuple & \texttt{Ask\allowbreak{}Result(\allowbreak{}answer,\allowbreak{}\ bindings,\allowbreak{}\ transcript,\allowbreak{}\ detail,\allowbreak{}\ skolems)}; answer \texttt{PROVED}, \texttt{DISPROVED}, \texttt{TIMEOUT}, \texttt{UNKNOWN}, \texttt{INPUT\_\allowbreak{}ERROR}, \texttt{ERROR} \\
+\texttt{contradiction\allowbreak{}Proof(\allowbreak{}kif,\allowbreak{}\ note)} & \texttt{sumo\ audit\ BUNDLE\ -\/-proof\ kif} & text & the derivation, for a proof file \\
+\end{longtable}
+
+Global arguments: \texttt{-\/-db\ DIR} (the SUMO LMDB) and \texttt{-f\ FILE} for each project \texttt{.\allowbreak{}kif} file (\texttt{Sigma\allowbreak{}Rs.\allowbreak{}project\allowbreak{}Files(\allowbreak{}grammar,\allowbreak{}\ grammar\allowbreak{}File)}), so the prover sees the same knowledge base as the grammar. \texttt{Sigma\allowbreak{}Sync.\allowbreak{}ensure} reloads the database when the grammar's \texttt{KBFILE} records and the database's stamp file (\texttt{DB.\allowbreak{}loaded-from}) differ. \texttt{SIGMA\_\allowbreak{}HOME} is set to \texttt{\textasciitilde{}/\allowbreak{}.\allowbreak{}nl2kif/\allowbreak{}sigma/\allowbreak{}home} when that directory exists.
+
+\subsection{Questions to conjectures}
+
+\texttt{Questions.\allowbreak{}rewrite(\allowbreak{}question)} classifies and turns the question into declarative candidate forms with a variable:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1167}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1667}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.4667}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Kind
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Example
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Candidates (some)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Conjecture
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{YES\_\allowbreak{}NO} & ``Does John own a car?'' & ``John owns a car'' & the reading itself \\
+\texttt{WH} & ``Who owns a car?'' & ``?WHO owns a car'' & \texttt{(\allowbreak{}exists\ (\allowbreak{}?WHO)\ READING)}, the reading must mention \texttt{?WHO} \\
+\texttt{WHEN} & ``When did John walk?'' & ``John walked'' & \texttt{(\allowbreak{}exists\ (\allowbreak{}?WHEN)\ .\allowbreak{}.\allowbreak{}.\allowbreak{}(\allowbreak{}equal\ ?WHEN\ (\allowbreak{}When\allowbreak{}Fn\ ?E)).\allowbreak{}.\allowbreak{}.\allowbreak{})}, plus a \texttt{during}/\texttt{instance\ ?CLASS} variant \\
+\texttt{UNSUPPORTED} & ``Why \ldots?'', ``How many \ldots?'' & none & \texttt{message} says what to ask instead \\
+\texttt{NOT\_\allowbreak{}A\_\allowbreak{}QUESTION} & ``John walks.'' & none & none \\
+\end{longtable}
+
+\texttt{Questions.\allowbreak{}readings(\allowbreak{}parser,\allowbreak{}\ rewrite,\allowbreak{}\ max)} parses every candidate, keeps each one's best reading that invents no term (and, for \texttt{WH}, contains the variable), dedupes by formula and returns the \texttt{max} best. For \texttt{WHEN} it parses with \texttt{Tense\allowbreak{}Mode.\allowbreak{}IGNORE}, then restores the parser's mode.
+
+\subsection{Answering}
+
+\texttt{Answerer.\allowbreak{}answer(\allowbreak{}sigma,\allowbreak{}\ rewrite,\allowbreak{}\ asks,\allowbreak{}\ facts,\allowbreak{}\ facts\allowbreak{}File,\allowbreak{}\ timeout,\allowbreak{}\ log)} decides the answer from the prover's results. \texttt{facts} are the session's statements (\texttt{\{english,\allowbreak{}\ kif\}} pairs) written to \texttt{facts\allowbreak{}File} with \texttt{Answerer.\allowbreak{}write\allowbreak{}Facts} and passed to every \texttt{ask} with \texttt{-f}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.0\linewidth,height=0.8\textheight,keepaspectratio]{figures/state-answering}
+\caption{Answer decision of \texttt{Answerer.\allowbreak{}answer}.}\label{fig:state-answering}
+\end{figure}
+
+The result is \texttt{Answerer.\allowbreak{}Answer(\allowbreak{}kind,\allowbreak{}\ text,\allowbreak{}\ detail,\allowbreak{}\ reading,\allowbreak{}\ conjecture)}; \texttt{kind} is \texttt{YES}, \texttt{NO}, \texttt{VALUE}, \texttt{UNKNOWN}, \texttt{TIMEOUT} or \texttt{ERROR}; \texttt{proved(\allowbreak{})} is true for the first three. With Vampire configured (\texttt{Vampire\allowbreak{}Qa.\allowbreak{}configure}), \texttt{-\/-question\_\allowbreak{}answering\ answer\_\allowbreak{}literal} returns the binding directly; an answer that is a Skolem constant (an entity the statements describe without naming) is described from Vampire's proof as ``an unnamed Man'' or by its \texttt{names} statement.
+
+The timing diagram shows one WH question answered from one session statement, with Vampire configured. Process starts dominate; the prover time limit bounds the \texttt{ask} interval.
+
+\begin{figure}[H]
+\centering
+\input{figures/timing-question}
+\caption{UML timing diagram: answering one WH question with Vampire configured (not to scale).}\label{fig:timing-question}
+\end{figure}
+
+Without Vampire, \texttt{Sigma\allowbreak{}Rs.\allowbreak{}ask} runs \texttt{sumo\ ask} once and the TPTP and prove intervals merge into one \texttt{sumo} process. A yes/no question that is not proved adds a second ask for \texttt{(\allowbreak{}not\ BODY)}.
+
+\subsection{Discourse (pronouns)}
+
+\texttt{Discourse} keeps one DRS box per asserted statement: its referents (variable, SUMO class, name, head word, gender, number, subject role, sentence of last mention) and conditions. \texttt{resolve(\allowbreak{}sentence,\allowbreak{}\ parser,\allowbreak{}\ tense)} finds pronouns (he, she, it, they, his, her, its, their \ldots), scores each candidate referent by agreement (gender, number), SUMO type fit of the rewritten sentence's best reading, tense and recency, and returns a \texttt{Rewrite(\allowbreak{}sentence,\allowbreak{}\ resolutions)} with the pronoun replaced by the referent's name or ``the HEAD''. \texttt{Discourse.\allowbreak{}keeping(\allowbreak{}results,\allowbreak{}\ resolutions)} keeps only readings in which the referents stay what they were; \texttt{apply\allowbreak{}Possessives(\allowbreak{}kif,\allowbreak{}\ resolutions)} binds ``his car'' to the referent. \texttt{add(\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{})} records the asserted statement's box. Used by \texttt{Chat}; package-private.

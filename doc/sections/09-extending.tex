@@ -1,0 +1,117 @@
+% Extending, testing and limits
+% Generated from the NL2KIF Developer's Manual.
+
+\section{Extending, testing and limits}
+
+\subsection{Adding vocabulary and wordings}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2712}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.5085}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2203}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Goal
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Do this
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Rebuild?
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+A new phrase for an existing term & \texttt{(\allowbreak{}term\allowbreak{}Format\ English\allowbreak{}Language\ Automobile\ "motor\ car")} in \texttt{data/\allowbreak{}extra-terms.\allowbreak{}kif} & Yes (\texttt{.\allowbreak{}/\allowbreak{}build.\allowbreak{}sh\ -\/-grammar}), or at run time with \texttt{translate\ -t\ FILE} / \texttt{Grammar.\allowbreak{}add\allowbreak{}All} \\
+A new wording of a relation & \texttt{(\allowbreak{}format\ English\allowbreak{}Language\ possesses\ "\%1\ \%n\{doesn\textquotesingle{}t\}\ \&\%own\%p\{s\}\ \%2")} in \texttt{data/\allowbreak{}extra-formats.\allowbreak{}kif} & Same \\
+Prefer one sense of a phrase & \texttt{PHRASE,\allowbreak{}SYMBOL,\allowbreak{}PRIOR} in \texttt{data/\allowbreak{}word-preferences.\allowbreak{}csv} & No (applied at load) \\
+Restrict a verb's case roles & A row in \texttt{data/\allowbreak{}Process\allowbreak{}Types.\allowbreak{}csv} & No (loaded at start) \\
+A new sentence construction (a connective, a fixed pattern) & Code in \texttt{Parser}: a nonterminal in the span chain (4.2) or a pre-pass in \texttt{parse0} like \texttt{modal\allowbreak{}Readings} & Recompile only \\
+\end{longtable}
+
+Check a candidate wording with \texttt{Main\ alt-formats\ GRAMMAR\ CANDIDATES.\allowbreak{}kif\ REPORT.\allowbreak{}tsv}: it renders statements from the template, parses them back, and reports conflicts with existing templates.
+
+\subsection{Hooks for custom behaviour}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Another language model:} implement \texttt{Llm\allowbreak{}Client} (two methods) and pass it to \texttt{Simplifier}.
+\item
+  \textbf{Another check on rewrites:} \texttt{Simplifier.\allowbreak{}validator(\allowbreak{}result\ -\textgreater{}\ problems)}; any non-empty list makes the model try again with the problems as feedback.
+\item
+  \textbf{Another prover:} \texttt{Sigma\allowbreak{}Rs} takes \texttt{backend} (\texttt{native}, \texttt{subprocess} = Vampire, \texttt{eprover}, \texttt{embedded}); for a prover outside sigma-rs, write an \texttt{ask} adapter returning \texttt{Sigma\allowbreak{}Rs.\allowbreak{}Ask\allowbreak{}Result} and call \texttt{Answerer}'s logic on it.
+\item
+  \textbf{Post-processing:} \texttt{Result.\allowbreak{}kif} is plain SUO-KIF text; \texttt{Kif\allowbreak{}Compare.\allowbreak{}parse} gives a nested \texttt{List}/\texttt{String} tree for structural edits (package-private).
+\end{itemize}
+
+\subsection{Thread safety fix}
+
+\texttt{Taxonomy} memoizes \texttt{superclasses} and \texttt{classes\allowbreak{}Of} in \texttt{Hash\allowbreak{}Map}s on first use, from inside parsing. Making them concurrent makes a loaded \texttt{Grammar} safe to share between threads (each still with its own \texttt{Parser}):
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\CommentTok{// Taxonomy.java}
+\KeywordTok{private} \DataTypeTok{final} \BuiltInTok{Map}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{,} \BuiltInTok{Set}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{\textgreater{}\textgreater{}}\NormalTok{ ancestorCache }\OperatorTok{=} \KeywordTok{new}\NormalTok{ java}\OperatorTok{.}\FunctionTok{util}\OperatorTok{.}\FunctionTok{concurrent}\OperatorTok{.}\FunctionTok{ConcurrentHashMap}\OperatorTok{\textless{}\textgreater{}();}
+\KeywordTok{private} \DataTypeTok{final} \BuiltInTok{Map}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{,} \BuiltInTok{Set}\OperatorTok{\textless{}}\BuiltInTok{String}\OperatorTok{\textgreater{}\textgreater{}}\NormalTok{ classesCache  }\OperatorTok{=} \KeywordTok{new}\NormalTok{ java}\OperatorTok{.}\FunctionTok{util}\OperatorTok{.}\FunctionTok{concurrent}\OperatorTok{.}\FunctionTok{ConcurrentHashMap}\OperatorTok{\textless{}\textgreater{}();}
+\end{Highlighting}
+\end{Shaded}
+
+The cached sets are built before insertion and never modified afterwards, so a racing duplicate computation is harmless. The rest of \texttt{Grammar} is not written after load. This change is not in version 2026-11-29.4.
+
+\subsection{Tests}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3492}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.5556}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.0952}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Command
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What it checks
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Time
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{.\allowbreak{}/\allowbreak{}run-tests.\allowbreak{}sh\ {[}\allowbreak{}Class.\allowbreak{}.\allowbreak{}.\allowbreak{}{]}} & JUnit 4: one test class per class, one test per CLI option; mocks in \texttt{tools/\allowbreak{}} replace sigma-rs, Vampire, Ollama and the Anthropic API & \textasciitilde1 min \\
+\texttt{java\ -cp\ build\ englishtokif.\allowbreak{}Main\ status\ sumo.\allowbreak{}grammar\ -\/-sigma\ tools/\allowbreak{}mock\_\allowbreak{}sigma.\allowbreak{}py\ -o\ status.\allowbreak{}html} & The 220 language-to-logic test problems in \texttt{tests/\allowbreak{}nl2kif-tests.\allowbreak{}txt} (205 pass); HTML page with the reason for each failure & \textasciitilde4 s \\
+\texttt{java\ -cp\ build\ englishtokif.\allowbreak{}Main\ selftest\ sumo.\allowbreak{}grammar} & Every template rendered to English and parsed back (2,340 cases, 2,287 exact) & \textasciitilde11 s \\
+\texttt{.\allowbreak{}/\allowbreak{}build.\allowbreak{}sh\ -\/-test} & Compile, then \texttt{status} with the toy provers & \\
+\end{longtable}
+
+Test file format (\texttt{tests/\allowbreak{}nl2kif-tests.\allowbreak{}txt}):
+
+\begin{verbatim}
+## category: Examples from the requirements
+## options: --tense ignore
+# note: shown with the next test on the status page
+my wheel is a part of my car
+=> (part MyWheel MyCar)
+!> (part MyCar MyWheel)
++ Adam flew to Scotland last June.
+Where did Adam fly?
+?> Scotland
+\end{verbatim}
+
+\texttt{=\textgreater{}} an acceptable translation (several allowed; \texttt{=\textgreater{}\ (\allowbreak{}none)} expects no reading); \texttt{!\textgreater{}} a known wrong one; \texttt{+} a statement for the next question; \texttt{?\textgreater{}} an acceptable answer. Formulas are compared up to variable names and the order of conjuncts, disjuncts and quantified variables (\texttt{Kif\allowbreak{}Compare.\allowbreak{}equivalent}). The transcript \texttt{\textasciitilde{}/\allowbreak{}.\allowbreak{}nl2kif/\allowbreak{}transcript.\allowbreak{}txt} that \texttt{translate} keeps uses the same format, so user-confirmed translations become regression tests.
+
+\subsection{Limits}
+
+\begin{itemize}
+\tightlist
+\item
+  Readings are only as good as SUMO's templates and WordNet's mappings; very general mappings (``give'' → \texttt{Process}) need the ProcessTypes sheet to be overridden.
+\item
+  Not supported: relative clauses (``a woman who reads''), perfect tenses (``has walked''), noun-phrase coordination as a subject (``a book and a pen are \ldots{}''), sentential arguments of \texttt{believes} / \texttt{knows}, ``why'' and ``how many'' questions.
+\item
+  Agreement is accepted, not checked: ``I wants'' and ``every men'' parse.
+\item
+  After a form of ``be'', a verb's \texttt{-ing} form is read as a progressive (``the movie was interesting'' becomes an event).
+\item
+  \texttt{NO\_\allowbreak{}CONTRADICTION\_\allowbreak{}FOUND} means none was found within the time limit, not that the statement is consistent.
+\item
+  Output order is deterministic (score, then formula text); results are identical between the Java and Rust implementations.
+\end{itemize}

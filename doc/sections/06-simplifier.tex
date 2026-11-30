@@ -1,0 +1,61 @@
+% Simplifier and language models
+% Generated from the NL2KIF Developer's Manual.
+
+\section{Simplifier and language models}
+
+\texttt{Simplifier.\allowbreak{}process(\allowbreak{}input)} rewrites a sentence the parser cannot read well into restricted English, checks each rewrite with the parser, and feeds the problems back to the model. It never accepts a rewrite with more problems than the input.
+
+\subsection{The rewrite loop}
+
+A ``problem'' is one of: no reading; the best reading invents a term (\texttt{Result.\allowbreak{}unknown\allowbreak{}Terms} not explained by a \texttt{names} atom); the validator (if set) objects, e.g.~sigma-rs errors or terms the KB lacks. For a question input, the rewrite must stay one question of the same kind.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.0\linewidth,height=0.8\textheight,keepaspectratio]{figures/state-simplifier}
+\caption{The rewrite loop of \texttt{Simplifier.\allowbreak{}process}.}\label{fig:state-simplifier}
+\end{figure}
+
+\texttt{Outcome(\allowbreak{}input,\allowbreak{}\ chosen,\allowbreak{}\ simplified,\allowbreak{}\ attempts,\allowbreak{}\ error)}: \texttt{chosen.\allowbreak{}sentences(\allowbreak{})} holds each sentence of the chosen text with its parse results and rejections (a rewrite may be several sentences); \texttt{simplified} is false when the input was kept. Defaults: \texttt{Mode.\allowbreak{}AUTO}, \texttt{max\allowbreak{}Attempts(\allowbreak{}3)}, the system prompt from \texttt{data/\allowbreak{}simplify-prompt.\allowbreak{}txt} (\texttt{Simplifier.\allowbreak{}load\allowbreak{}Prompt(\allowbreak{}null,\allowbreak{}\ grammar\allowbreak{}File)} finds it in the working directory or beside the grammar).
+
+\subsection{LlmClient}
+
+\texttt{Llm\allowbreak{}Client.\allowbreak{}of(\allowbreak{}spec,\allowbreak{}\ url,\allowbreak{}\ timeout)} builds a client from a spec string:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1148}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.0984}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2295}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.5574}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Spec
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Class
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Default URL
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Endpoint
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{ollama:MODEL} & \texttt{Ollama} & \texttt{http:/\allowbreak{}/\allowbreak{}localhost:11434} & \texttt{POST\ /\allowbreak{}api/\allowbreak{}chat}, \texttt{stream:false} \\
+\texttt{openai:MODEL} & \texttt{Open\allowbreak{}Ai} & \texttt{http:/\allowbreak{}/\allowbreak{}localhost:8080} & \texttt{POST\ /\allowbreak{}v1/\allowbreak{}chat/\allowbreak{}completions} (llama.cpp, LM Studio, vLLM); bearer token from \texttt{LLM\_\allowbreak{}API\_\allowbreak{}KEY} if set \\
+\texttt{command:CMD} & \texttt{Command} & none & runs \texttt{sh\ -c\ CMD}; the conversation goes to stdin as one plain-text prompt ending in ``Output:''; stdout is the reply \\
+\texttt{claude:MODEL} & \texttt{Frontier.\allowbreak{}Claude} & \texttt{ANTHROPIC\_\allowbreak{}BASE\_\allowbreak{}URL} or \texttt{https:/\allowbreak{}/\allowbreak{}api.\allowbreak{}anthropic.\allowbreak{}com} & \texttt{POST\ /\allowbreak{}v1/\allowbreak{}messages}, API key from \texttt{ANTHROPIC\_\allowbreak{}API\_\allowbreak{}KEY} or \texttt{\textasciitilde{}/\allowbreak{}.\allowbreak{}nl2kif/\allowbreak{}anthropic-api-key} \\
+\end{longtable}
+
+\texttt{chat(\allowbreak{}List\textless{}Message\textgreater{})} sends the whole conversation (roles \texttt{system}, \texttt{user}, \texttt{assistant}) and returns the reply (HTTP clients use temperature 0) with \texttt{\textless{}think\textgreater{}} sections stripped; it throws \texttt{IOException} on HTTP or process failure. Implement the interface to plug in any other model.
+
+\subsection{The frontier model and its budget}
+
+\texttt{Frontier.\allowbreak{}client(\allowbreak{}settings,\allowbreak{}\ local,\allowbreak{}\ messages)} returns a \texttt{Budgeted} client wrapping Claude when the user has authorized it (\texttt{\textasciitilde{}/\allowbreak{}.\allowbreak{}nl2kif/\allowbreak{}frontier.\allowbreak{}properties}, \texttt{authorized=yes}) and a key exists; otherwise it returns \texttt{local} (possibly null). \texttt{Budgeted} reads the rate-limit headers of every response (\texttt{anthropic-ratelimit-*}, or the unified 5-hour window headers) and moves through these states:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.0\linewidth,height=0.8\textheight,keepaspectratio]{figures/state-budget}
+\caption{Token-budget states of the \texttt{Budgeted} frontier client.}\label{fig:state-budget}
+\end{figure}
+
+Notices go to the \texttt{Print\allowbreak{}Stream} given to \texttt{client}. With no reset time in the headers, \texttt{local\allowbreak{}Until} is one hour ahead. In state \texttt{Local} with no local model, \texttt{chat} throws \texttt{IOException}. \texttt{Frontier} itself is package-private apart from \texttt{Budget}; embedders who want this policy put a small adapter in package \texttt{englishtokif} (section 8).

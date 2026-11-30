@@ -1,0 +1,28 @@
+% NL2KIF Developer's Manual. Build: pdflatex main && pdflatex main (or: make)
+\documentclass[11pt]{article}
+\input{preamble}
+
+\title{NL2KIF Developer's Manual}
+\author{Adam}
+\date{30 November 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\listoffigures
+\clearpage
+
+\input{sections/01-overview}
+\input{sections/02-architecture}
+\input{sections/03-grammar}
+\input{sections/04-parsing}
+\input{sections/05-reasoning}
+\input{sections/06-simplifier}
+\input{sections/07-api-reference}
+\input{sections/08-embedding}
+\input{sections/09-extending}
+
+\appendix
+\input{sections/10-appendix-rust}
+
+\end{document}

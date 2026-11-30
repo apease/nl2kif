@@ -1,0 +1,27 @@
+stateDiagram-v2
+  direction LR
+  state "untensed (0)" as U
+  state "PAST" as PA
+  state "FUTURE" as FU
+  state "PAST | PROGRESSIVE" as PAP
+  state "PRESENT | PROGRESSIVE" as PRP
+  state "FUTURE | PROGRESSIVE" as FUP
+  state "... | PENDING_ING" as PEND
+  [*] --> U
+  U --> U : exact word match (score 1) / agreement variant am, are, have, do, a/an (0.9)
+  U --> PA : was, were for "is" / didn't for "doesn't" / past form of the verb (walked for walks)
+  U --> FU : will be for "is" / will not / will + lemma
+  U --> PRP : is, are + V-ing for a verb word
+  U --> PAP : was, were + V-ing
+  U --> FUP : will be + V-ing
+  U --> PEND : is not / was not / will be not, for "doesn't"
+  PEND --> PRP : next verb word as V-ing (from is not)
+  PEND --> PAP : (from was not)
+  PEND --> FUP : (from will be not)
+  PA --> PA : later words agree
+  PA --> [*] : accept
+  FU --> [*] : accept
+  U --> [*] : accept (read as present)
+  PRP --> [*]
+  PAP --> [*]
+  FUP --> [*]

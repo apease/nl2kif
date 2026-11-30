@@ -1,0 +1,29 @@
+% Shared macros for the UML timing diagrams (TikZ). A lane is a row with a state line:
+% high = active on the call stack, low = idle. Time runs from 0 to 10 units, not to scale.
+\providecommand{\tdunit}{1.22}        % cm per time unit
+\providecommand{\tdlabelx}{-0.35}     % lane labels end here (cm)
+% \tdlane{row}{name}{subname}{a/b,c/d,...}: the busy intervals [a,b], [c,d] ...
+\newcommand{\tdlane}[4]{%
+  \pgfmathsetmacro{\tdy}{-0.95*#1}%
+  \pgfmathsetmacro{\tdhi}{\tdy+0.22}%
+  \pgfmathsetmacro{\tdlo}{\tdy-0.18}%
+  \draw[tdgrid] (0,\tdy-0.38) -- (10*\tdunit,\tdy-0.38);
+  \foreach \a/\b in {#4} {%
+    \fill[tdfill] (\a*\tdunit,\tdlo) rectangle (\b*\tdunit,\tdhi);
+    \draw[tdline] (\a*\tdunit,\tdlo) -- (\a*\tdunit,\tdhi) -- (\b*\tdunit,\tdhi) -- (\b*\tdunit,\tdlo);
+  }%
+  \draw[tdline] (0,\tdlo) -- (10*\tdunit,\tdlo);
+  \node[anchor=east,font=\small] at (\tdlabelx,\tdy+0.08) {#2};
+  \node[anchor=east,font=\scriptsize,text=black!60] at (\tdlabelx,\tdy-0.22) {#3};
+}
+% \tdphase{from}{to}{label}: a phase name above the lanes, and dashed guides at its ends
+\newcommand{\tdphase}[3]{%
+  \node[font=\scriptsize,text=black!60] at ({(#1+#2)/2*\tdunit},0.55) {#3};
+}
+\newcommand{\tdguide}[2]{\draw[tdguide] (#1*\tdunit,0.4) -- (#1*\tdunit,{-0.95*#2+0.1});}
+\tikzset{
+  tdline/.style={draw=blue!70!black,line width=0.9pt},
+  tdfill/.style={fill=blue!10},
+  tdgrid/.style={draw=black!12},
+  tdguide/.style={draw=black!25,dashed},
+}
