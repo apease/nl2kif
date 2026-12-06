@@ -77,7 +77,7 @@ Time
 \bottomrule\noalign{}
 \endlastfoot
 \texttt{.\allowbreak{}/\allowbreak{}run-tests.\allowbreak{}sh\ {[}\allowbreak{}Class.\allowbreak{}.\allowbreak{}.\allowbreak{}{]}} & JUnit 4: one test class per class, one test per CLI option; mocks in \texttt{tools/\allowbreak{}} replace sigma-rs, Vampire, Ollama and the Anthropic API & \textasciitilde1 min \\
-\texttt{java\ -cp\ build\ englishtokif.\allowbreak{}Main\ status\ sumo.\allowbreak{}grammar\ -\/-sigma\ tools/\allowbreak{}mock\_\allowbreak{}sigma.\allowbreak{}py\ -o\ status.\allowbreak{}html} & The 220 language-to-logic test problems in \texttt{tests/\allowbreak{}nl2kif-tests.\allowbreak{}txt} (205 pass); HTML page with the reason for each failure & \textasciitilde4 s \\
+\texttt{java\ -cp\ build\ englishtokif.\allowbreak{}Main\ status\ sumo.\allowbreak{}grammar\ -\/-sigma\ tools/\allowbreak{}mock\_\allowbreak{}sigma.\allowbreak{}py\ -o\ status.\allowbreak{}html} & The 220 language-to-logic test problems in \texttt{tests/\allowbreak{}nl2kif-tests.\allowbreak{}txt} (204 pass); HTML page with the reason for each failure & \textasciitilde4 s \\
 \texttt{java\ -cp\ build\ englishtokif.\allowbreak{}Main\ selftest\ sumo.\allowbreak{}grammar} & Every template rendered to English and parsed back (2,340 cases, 2,287 exact) & \textasciitilde11 s \\
 \texttt{.\allowbreak{}/\allowbreak{}build.\allowbreak{}sh\ -\/-test} & Compile, then \texttt{status} with the toy provers & \\
 \end{longtable}
