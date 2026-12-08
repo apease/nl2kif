@@ -10,7 +10,7 @@
 #                 SUMO-dev.lmdb), as start.sh --development does
 #   --no-llm    don't simplify sentences the grammar cannot read with an LLM
 #   --no-frontier  simplify with the local LLM only, not the Frontier model LLM
-#   --frontier-model NAME  the Frontier model LLM model (default: start.sh's)
+#   --frontier-model NAME  the Frontier model LLM's model name (default: start.sh's)
 #   --no-sigma  don't check the translations with sigma-rs
 #   --model NAME  the Ollama model for simplification (default: start.sh's, llama3.1:8b)
 #   -h, --help  this help
@@ -20,7 +20,7 @@
 # first (it asks, the first time, whether Frontier model LLM may be used, and queries how much of
 # Frontier model LLM's token budget is used, with a notice at 50%, 75% and 90% and the reset time; it
 # starts Ollama, the local fallback, and pulls its model if needed; it installs sigma-rs if
-# needed, and loads the grammar's .kif files into sigma-rs). the Frontier model LLM,
+# needed, and loads the grammar's .kif files into sigma-rs). The Frontier model LLM,
 # simplifies sentences when it is authorized; at 95% of its budget the local model is used. A sentence the grammar cannot read, or
 # whose translation sigma-rs rejects, is rewritten by the LLM and tried again. If either
 # can't be set up, the page is translated without it, and the script says so.

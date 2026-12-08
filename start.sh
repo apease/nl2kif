@@ -21,7 +21,7 @@
 #   --model NAME      Ollama model for sentence simplification (default: llama3.1:8b)
 #   --no-llm          don't simplify sentences with any LLM (neither Frontier model LLM nor Ollama)
 #   --no-frontier     don't use the Frontier model LLM: only the local Ollama model
-#   --frontier-model M  the Frontier model LLM model (default: NL2KIF_FRONTIER_MODEL, else NL2KIF's built-in default)
+#   --frontier-model M  the Frontier model LLM's model name (default: NL2KIF_FRONTIER_MODEL, else NL2KIF's built-in default)
 #   --no-sigma        don't use sigma-rs validation
 #   --check-consistency  also ask sigma-rs's prover about contradictions with SUMO
 #   --chat            start chat mode instead: statements are asserted to sigma-rs,
@@ -64,7 +64,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NL2KIF_HOME="${NL2KIF_HOME:-$HOME/.nl2kif}"
 export NL2KIF_HOME                       # NL2KIF keeps the answer about Frontier model LLM there
-FRONTIER_MODEL="${NL2KIF_FRONTIER_MODEL:-}"
+FRONTIER_MODEL="${NL2KIF_FRONTIER_MODEL:-}"   # empty: NL2KIF's default model
 USE_FRONTIER=1 FRONTIER_STATE="off (--no-frontier)"
 LOG_DIR="$NL2KIF_HOME/logs"
 SUMO_DIR="${SUMO_DIR:-$NL2KIF_HOME/sumo}"
@@ -432,13 +432,13 @@ setup_ollama() {
   return 0
 }
 
-# ---------------------------------------------------------------- 4a. the Frontier model LLM
+# ---------------------------------------------------------------- 4a. The Frontier model LLM
 
 # setup_frontier: make sure the user has authorized Frontier model LLM (asking, at a terminal, the first
 # time), then query its token budget: a notice at 50%, 75% and 90% used, with the reset time;
 # at 95% (or with no authorization, key or answer) the local model is used instead
 setup_frontier() {
-  step "Checking the frontier model (Frontier model LLM $FRONTIER_MODEL)"
+  step "Checking the Frontier model LLM${FRONTIER_MODEL:+ ($FRONTIER_MODEL)}"
   local frontier=(java $JAVA_OPTS -cp "$BUILD" englishtokif.Frontier)
   if ! "${frontier[@]}" -s 2>/dev/null | grep -q "^Frontier model LLM is authorized"; then
     if "${frontier[@]}" -s 2>/dev/null | grep -q "^Frontier model LLM is not authorized"; then
@@ -461,8 +461,8 @@ setup_frontier() {
     case "$line" in notice:*) printf '    %snotice:%s %s\n' "$YELLOW" "$R" "${line#notice: }" >&2 ;; *) info "$line" ;; esac
   done <<< "$(printf '%s\n' "$out" | sed '$d')"
   case $rc in
-    0) ok "sentences are simplified with Frontier model LLM $FRONTIER_MODEL; the local model is the fallback"
-       FRONTIER_STATE="on (Frontier model LLM $FRONTIER_MODEL)"; return 0 ;;
+    0) ok "sentences are simplified with the Frontier model LLM${FRONTIER_MODEL:+ $FRONTIER_MODEL}; the local model is the fallback"
+       FRONTIER_STATE="on (Frontier model LLM${FRONTIER_MODEL:+ $FRONTIER_MODEL})"; return 0 ;;
     3) FRONTIER_STATE="off: 95% of Frontier model LLM's token budget is used"; return 1 ;;
     4) hint "to authorize Frontier model LLM or give a key: java -cp $BUILD englishtokif.Frontier -a"
        FRONTIER_STATE="off: not authorized, or no API key"; return 1 ;;

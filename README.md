@@ -689,7 +689,7 @@ Proper names that the translation introduces as constants (`NarendraModi`) are n
 
 `tools/mock_sigma.py` imitates the output of `sumo validate` and `sumo audit --json` with toy rules, to try the options without sigma-rs: `--sigma tools/mock_sigma.py`.
 
-### the Frontier model LLM (the default simplifier)
+### The Frontier model LLM (the default simplifier)
 
 Sentences the grammar cannot read are rewritten by a language model and read again (see the
 next section). By default that model is a Frontier model LLM (`DEFAULT_MODEL` of the Frontier module,
@@ -721,7 +721,7 @@ input and output token limits; with a subscription, the `anthropic-ratelimit-uni
 headers of the 5-hour and 7-day windows). They print, for example:
 
 ```
-==> Checking the frontier model (Frontier model LLM)
+==> Checking the Frontier model LLM
     Frontier model LLM's token budget (tokens limit): 80% used, 20% left; it resets at 2026-11-29 14:17:00 PST
     notice: 75% of Frontier model LLM's token budget (tokens limit) is used (80% now). It resets at 2026-11-29 14:17:00 PST.
     ✓ sentences are simplified with the Frontier model LLM; the local model is the fallback
@@ -741,7 +741,7 @@ tokens per minute); the monthly spend limit of an account is not reported by the
 |---|---|
 | `--frontier` | use Frontier model LLM when it is authorized (the default) |
 | `--no-frontier` | use only the local model of `--llm` |
-| `--frontier-model M` | the Frontier model LLM model (default: `DEFAULT_MODEL` of the Frontier module; start.sh also reads `NL2KIF_FRONTIER_MODEL`) |
+| `--frontier-model M` | the Frontier model LLM's model name (default: `DEFAULT_MODEL` of the Frontier module; start.sh also reads `NL2KIF_FRONTIER_MODEL`) |
 | `--frontier-url URL` | the provider's API (default `ANTHROPIC_BASE_URL`, else `https://api.anthropic.com`) |
 | `--llm frontier:MODEL` | Frontier model LLM as the only model, with no fallback and no budget switch |
 
@@ -1136,7 +1136,7 @@ package as a whole (`javadoc -d doc -package src/englishtokif/*.java` makes the 
 | `tools/mock_sigma.py` | A stand-in for sigma-rs's `sumo`, for testing. |
 | `Simplifier` | Sends sentences the parser can't read to a local LLM, checks each rewrite with the parser, and feeds the problems back. |
 | `LlmClient` | Talks to Ollama, an OpenAI-compatible server, a local command, or Frontier model LLM. |
-| `Frontier` | the Frontier model LLM: the user's authorization, the API key, the token budget and its notices, and the switch to the local model at 95%. |
+| `Frontier` | The Frontier model LLM: the user's authorization, the API key, the token budget and its notices, and the switch to the local model at 95%. |
 | `tools/mock_frontier_server.py` | A stand-in for the provider's Messages API, with made-up rate limit headers, for testing. |
 | `Json` | Minimal JSON quoting and parsing for the LLM servers. |
 | `data/simplify-prompt.txt` | The instructions and examples given to the LLM. |

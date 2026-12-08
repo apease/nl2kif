@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * the Frontier model LLM, through the provider's Messages API, used in place of the local
+ * The Frontier model LLM, through the provider's Messages API, used in place of the local
  * model to simplify sentences the grammar cannot read. It is the default when the user has
  * authorized it; the local model (Ollama and the other kinds of {@link LlmClient}) is the
  * fallback.
@@ -54,7 +54,7 @@ import java.util.Properties;
  */
 public final class Frontier {
 
-    /** The Frontier model LLM model used unless another is given. */
+    /** The Frontier model LLM's model, used unless another is given. */
     static final String DEFAULT_MODEL = "claude-sonnet-5-5";
     /** the provider's API. */
     static final String DEFAULT_URL = "https://api.anthropic.com";
@@ -207,7 +207,7 @@ public final class Frontier {
      *
      * @param in where the answers are read from
      * @param out where the questions are printed
-     * @param model the Frontier model LLM model that would be used
+     * @param model the Frontier model LLM's model name that would be used
      * @return true if Frontier model LLM may be used and there is a key
      * @throws IOException if the answers cannot be read or the files written
      */
